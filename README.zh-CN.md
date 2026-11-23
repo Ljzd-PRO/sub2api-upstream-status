@@ -54,6 +54,7 @@ ScriptWidget 小组件包位于 [`scriptwidget/sub2api-upstream-status`](scriptw
 - `OPENAI_STATUS_REFRESH_INTERVAL_SECONDS`：OpenAI 状态轮询及服务端缓存间隔，默认 `10`
 - `OPENAI_STATUS_REQUEST_TIMEOUT_MS`：OpenAI 状态请求超时时间，默认 `8000`
 - `DNS_BUDGET_STATUS_URL`：可选，填写 DNS 流量预算控制器的完整 `/v1/status` 地址。开启自动刷新时面板每 60 秒读取，未设置时隐藏组件。Docker 部署应使用面板容器能够访问的地址。
+- `DNS_BUDGET_VISIBLE_DOMAINS`：可选，填写「DNS 线路」中要显示的完整域名，支持逗号或空白分隔。留空时显示控制器返回的所有域名。此设置仅筛选「DNS 线路」列表。
 - `CODEX_RESET_FORECAST_ENABLED`：是否启用社区提前重置预测，默认 `true`
 - `CODEX_RESET_FORECAST_REFRESH_INTERVAL_SECONDS`：浏览器轮询及服务端缓存间隔，默认 `120`，范围 `30-3600`
 - `CODEX_RESET_FORECAST_REQUEST_TIMEOUT_MS`：预测请求超时，默认 `8000`，范围 `1000-30000`

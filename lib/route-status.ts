@@ -130,6 +130,18 @@ export function getRouteStatusEndpoint(value = process.env.DNS_BUDGET_STATUS_URL
   return url;
 }
 
+export function filterRouteStatusDomains(snapshot: RouteStatusSnapshot | null, value: string | undefined) {
+  if (!snapshot) return snapshot;
+  const names = value?.match(/[^,\s]+/g);
+  if (!names) return snapshot;
+
+  const allowed = new Set(names.map((name) => name.toLowerCase().replace(/\.$/, "")));
+  return {
+    ...snapshot,
+    domains: snapshot.domains.filter(({ name }) => allowed.has(name.toLowerCase()))
+  };
+}
+
 export function createRouteStatusCache(
   endpoint: URL,
   fetchImpl: typeof fetch = fetch,

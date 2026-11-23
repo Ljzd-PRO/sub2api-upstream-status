@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createRouteStatusCache, getRouteStatusEndpoint, normalizeRouteStatus } from "@/lib/route-status";
+import {
+  createRouteStatusCache,
+  filterRouteStatusDomains,
+  getRouteStatusEndpoint,
+  normalizeRouteStatus
+} from "@/lib/route-status";
 
 const updatedAt = "2026-11-21T14:15:00Z";
 const input = {
@@ -125,6 +130,23 @@ describe("DNS budget controller snapshots", () => {
     expect(getRouteStatusEndpoint(" ")).toBeNull();
     expect(() => getRouteStatusEndpoint("file:///tmp/status.json")).toThrow();
     expect(() => getRouteStatusEndpoint("https://user:password@example.test/v1/status")).toThrow();
+  });
+
+  it("limits the displayed DNS domains without changing the controller snapshot or its nodes", () => {
+    const snapshot = normalizeRouteStatus(input);
+    const visible = filterRouteStatusDomains(snapshot, " AI.EXAMPLE.TEST., ai.example.test unknown.example.test ");
+    expect(visible?.domains).toEqual([snapshot.domains[0]]);
+    expect(visible?.nodes).toEqual(snapshot.nodes);
+    expect(snapshot.domains).toHaveLength(2);
+    expect(filterRouteStatusDomains(snapshot, "another.example.test AI.EXAMPLE.TEST")?.domains).toEqual(snapshot.domains);
+  });
+
+  it("shows all domains when the allowlist is blank and hides the DNS list when none match", () => {
+    const snapshot = normalizeRouteStatus(input);
+    expect(filterRouteStatusDomains(snapshot, undefined)).toBe(snapshot);
+    expect(filterRouteStatusDomains(snapshot, " , ")).toBe(snapshot);
+    expect(filterRouteStatusDomains(snapshot, "unknown.example.test")).toEqual({ ...snapshot, domains: [] });
+    expect(filterRouteStatusDomains(null, "ai.example.test")).toBeNull();
   });
 
   it("coalesces concurrent reads and retains the last snapshot after a failure", async () => {

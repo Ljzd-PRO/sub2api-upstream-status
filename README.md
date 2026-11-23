@@ -56,6 +56,7 @@ Create `.env` from `.env.example`.
 - `OPENAI_STATUS_REFRESH_INTERVAL_SECONDS`: OpenAI Status polling and server cache interval, default `10`
 - `OPENAI_STATUS_REQUEST_TIMEOUT_MS`: OpenAI Status request timeout, default `8000`
 - `DNS_BUDGET_STATUS_URL`: optional full URL of the DNS budget controller's `/v1/status` endpoint. The dashboard server reads it every 60 seconds while automatic refresh is enabled. Leave blank to hide the banner. Container deployments need an address reachable from inside the dashboard container.
+- `DNS_BUDGET_VISIBLE_DOMAINS`: optional comma- or whitespace-separated list of exact domain names to display under DNS routing. Leave blank to show every domain returned by the controller. This setting only filters the DNS routing list.
 - `CODEX_RESET_FORECAST_ENABLED`: enable the community early-reset forecast, default `true`
 - `CODEX_RESET_FORECAST_REFRESH_INTERVAL_SECONDS`: browser polling and server cache interval, default `120` (range `30-3600`)
 - `CODEX_RESET_FORECAST_REQUEST_TIMEOUT_MS`: forecast request timeout, default `8000` (range `1000-30000`)

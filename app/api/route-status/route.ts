@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import {
   createRouteStatusCache,
+  filterRouteStatusDomains,
   getRouteStatusEndpoint,
   routeStatusRefreshIntervalSeconds
 } from "@/lib/route-status";
@@ -30,6 +31,7 @@ export async function GET() {
         service = { url: endpoint.href, getStatus: createRouteStatusCache(endpoint) };
       }
       Object.assign(payload, await service.getStatus());
+      payload.snapshot = filterRouteStatusDomains(payload.snapshot, process.env.DNS_BUDGET_VISIBLE_DOMAINS);
     }
   } catch {
     service = null;
