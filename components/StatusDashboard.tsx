@@ -20,6 +20,7 @@ import { CodexResetForecastBanner } from "@/components/CodexResetForecastBanner"
 import { OpenAIStatusBanner } from "@/components/OpenAIStatusBanner";
 import { RouteStatusBanner } from "@/components/RouteStatusBanner";
 import { ThemeMenu } from "@/components/ThemeMenu";
+import { compareAccountCards } from "@/lib/account-card-order";
 import { formatCompactNumber, formatDateTime, platformLabel } from "@/lib/format";
 import { appLocales, useI18n, type AppLocale, type LocaleChoice } from "@/lib/i18n";
 import {
@@ -480,7 +481,7 @@ export function StatusDashboard() {
           account.platform.toLowerCase().includes(query)
         );
       })
-      .sort((a, b) => healthRank(a.health) - healthRank(b.health) || b.id - a.id);
+      .sort(compareAccountCards);
   }, [data, health, platform, search]);
 
   const title =
@@ -835,17 +836,4 @@ function SummaryUsageTile({
       </div>
     </div>
   );
-}
-
-function healthRank(health: HealthStatus): number {
-  switch (health) {
-    case "ok":
-      return 0;
-    case "warning":
-      return 1;
-    case "exhausted":
-      return 2;
-    default:
-      return 3;
-  }
 }
