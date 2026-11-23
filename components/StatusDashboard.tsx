@@ -18,6 +18,7 @@ import { AccountCard } from "@/components/AccountCard";
 import { AnnouncementModal } from "@/components/AnnouncementModal";
 import { CodexResetForecastBanner } from "@/components/CodexResetForecastBanner";
 import { OpenAIStatusBanner } from "@/components/OpenAIStatusBanner";
+import { RouteStatusBanner } from "@/components/RouteStatusBanner";
 import { ThemeMenu } from "@/components/ThemeMenu";
 import { formatCompactNumber, formatDateTime, platformLabel } from "@/lib/format";
 import { appLocales, useI18n, type AppLocale, type LocaleChoice } from "@/lib/i18n";
@@ -37,6 +38,7 @@ import type {
   OpenAIStatusPayload,
   PanelAnnouncement,
   PanelPayload,
+  RouteStatusPayload,
   UsageWindowKey
 } from "@/lib/types";
 
@@ -64,6 +66,7 @@ export function StatusDashboard() {
   const [openAIStatusLoading, setOpenAIStatusLoading] = useState(true);
   const [resetForecast, setResetForecast] = useState<CodexResetForecastPayload | null>(null);
   const [resetForecastLoading, setResetForecastLoading] = useState(true);
+  const [routeStatus, setRouteStatus] = useState<RouteStatusPayload | null>(null);
   const [announcementStatus, setAnnouncementStatus] = useState<AnnouncementPayload | null>(null);
   const [announcementOpen, setAnnouncementOpen] = useState(false);
   const [announcementUnread, setAnnouncementUnread] = useState(false);
@@ -71,6 +74,7 @@ export function StatusDashboard() {
   const liveInFlight = useRef(false);
   const openAIStatusInFlight = useRef(false);
   const resetForecastInFlight = useRef(false);
+  const routeStatusInFlight = useRef(false);
   const announcementInFlight = useRef(false);
   const announcementRef = useRef<PanelAnnouncement | null>(null);
   const dataRef = useRef<PanelPayload | null>(null);
@@ -182,6 +186,40 @@ export function StatusDashboard() {
   useEffect(() => {
     void loadResetForecast();
   }, [loadResetForecast]);
+
+  const loadRouteStatus = useCallback(async () => {
+    if (routeStatusInFlight.current) return;
+    routeStatusInFlight.current = true;
+    try {
+      const response = await fetch("/api/route-status", { cache: "no-store" });
+      if (!response.ok) throw new Error("Route status request failed");
+      setRouteStatus(await response.json() as RouteStatusPayload);
+    } catch {
+      setRouteStatus((previous) => previous?.snapshot ? { ...previous, stale: true } : previous);
+    } finally {
+      routeStatusInFlight.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadRouteStatus();
+  }, [loadRouteStatus]);
+
+  useEffect(() => {
+    if (!autoRefreshEnabled || routeStatus?.enabled !== true) return;
+
+    const refresh = () => {
+      if (document.visibilityState === "visible") void loadRouteStatus();
+    };
+    const interval = window.setInterval(
+      refresh, normalizeRefreshIntervalSeconds(routeStatus.refreshIntervalSeconds) * 1000
+    );
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [autoRefreshEnabled, loadRouteStatus, routeStatus?.enabled, routeStatus?.refreshIntervalSeconds]);
 
   const loadAnnouncement = useCallback(async () => {
     if (announcementInFlight.current) return;
@@ -415,12 +453,13 @@ export function StatusDashboard() {
 
       if (enabled) {
         scheduleNextRefresh(dataRef.current?.refreshIntervalSeconds ?? data?.refreshIntervalSeconds);
+        if (routeStatus?.enabled) void loadRouteStatus();
       } else {
         setNextRefreshAt(null);
         setRemainingSeconds(null);
       }
     },
-    [data?.refreshIntervalSeconds, scheduleNextRefresh]
+    [data?.refreshIntervalSeconds, loadRouteStatus, routeStatus?.enabled, scheduleNextRefresh]
   );
 
   const platforms = useMemo(() => {
@@ -468,9 +507,10 @@ export function StatusDashboard() {
       load(true),
       loadOpenAIStatus(),
       loadResetForecast(),
+      loadRouteStatus(),
       loadAnnouncement()
     ]);
-  }, [load, loadAnnouncement, loadOpenAIStatus, loadResetForecast]);
+  }, [load, loadAnnouncement, loadOpenAIStatus, loadResetForecast, loadRouteStatus]);
 
   return (
     <main className="dashboard-shell">
@@ -671,6 +711,8 @@ export function StatusDashboard() {
         timeZone={timeZone}
         t={t}
       />
+
+      <RouteStatusBanner data={routeStatus} locale={locale} timeZone={timeZone} t={t} />
 
       {loading ? (
         <section className="account-grid" aria-label={t("common.loadingAccounts")}>
