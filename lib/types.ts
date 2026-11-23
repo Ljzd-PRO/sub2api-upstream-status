@@ -359,3 +359,50 @@ export interface AnnouncementPayload {
   stale: boolean;
   announcement: PanelAnnouncement | null;
 }
+
+export type RouteNodeCondition = "up" | "throttled" | "collection_offline" | "down" | "unknown";
+
+export type RouteWithdrawalStatus = "unavailable" | "partially_unavailable";
+
+export interface RouteWithdrawal {
+  nodeId: string;
+  status: RouteWithdrawalStatus;
+}
+
+export interface RouteStatusNode {
+  id: string;
+  countryCode: string | null;
+  provider: string | null;
+  condition: RouteNodeCondition;
+  quotaGb: number | null;
+  usedGb: number | null;
+  remainingGb: number | null;
+  meteringStale: boolean;
+  resetAt: string | null;
+  resetEstimated: boolean;
+  resetPending: boolean;
+}
+
+export interface RouteStatusDomain {
+  name: string;
+  routing: "direct" | "proxied" | "mixed" | "unknown";
+  nodeIds: string[];
+  withdrawn: RouteWithdrawal[];
+  originCountryCode: string | null;
+  originPublished: boolean;
+  ttlSeconds: number | null;
+  stale: boolean;
+}
+
+export interface RouteStatusSnapshot {
+  updatedAt: string;
+  nodes: RouteStatusNode[];
+  domains: RouteStatusDomain[];
+}
+
+export interface RouteStatusPayload {
+  enabled: boolean;
+  refreshIntervalSeconds: number;
+  snapshot: RouteStatusSnapshot | null;
+  stale: boolean;
+}
