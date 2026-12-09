@@ -129,9 +129,13 @@ export function AccountCard({
             t={t}
           />
         ) : null}
-        {visibleUsageWindows.includes("7d") ? (
+        {visibleUsageWindows.includes("7d") || visibleUsageWindows.includes("monthly") ? (
           <WindowMeter
-            window={account.windows.sevenDay}
+            window={
+              account.platform.toLowerCase() === "kimi" && account.windows.monthly
+                ? account.windows.monthly
+                : account.windows.sevenDay
+            }
             planType={account.planType}
             resetForecast={resetForecast}
             locale={locale}

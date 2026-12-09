@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 
+import { readAccountStats } from "@/lib/account-stats-cache";
 import { ConfigError, getServerConfig } from "@/lib/env";
 import {
-  buildOpenAIUsageFromExtra,
+  buildAccountUsageFromExtra,
   buildSummary,
   normalizeAccount,
   shouldFetchActiveUsage,
@@ -13,8 +14,6 @@ import { Sub2APIClient } from "@/lib/sub2api";
 import type {
   AccountFetchResult,
   PanelPayload,
-  Sub2APIAccountStats,
-  Sub2APIAccountUsageStats,
   Sub2APIOpenAIQuotaUsage,
   Sub2APIUsageInfo
 } from "@/lib/types";
@@ -83,11 +82,8 @@ async function fetchAccountStatus(
   maskName: boolean
 ): Promise<AccountFetchResult> {
   try {
-    const [account, stats] = await Promise.all([
-      client.getAccount(id),
-      getAccountTotals(client, id)
-    ]);
-    const fallbackUsage = buildOpenAIUsageFromExtra(account, now);
+    const account = await client.getAccount(id);
+    const fallbackUsage = buildAccountUsageFromExtra(account, now);
     const quotaPromise: Promise<Sub2APIOpenAIQuotaUsage | null> = shouldFetchActiveUsage(account)
       ? client.getOpenAIQuota(id).catch(() => null)
       : Promise.resolve(null);
@@ -119,7 +115,7 @@ async function fetchAccountStatus(
         usage,
         usageError,
         now,
-        stats,
+        readAccountStats(id),
         openAIQuota
       ),
       error: null
@@ -137,26 +133,5 @@ function maskSub2APIAccountName<T extends { name: string }>(account: T): T {
   return {
     ...account,
     name: maskAccountName(account.name)
-  };
-}
-
-async function getAccountTotals(client: Sub2APIClient, id: number): Promise<Sub2APIAccountStats | null> {
-  try {
-    return totalsFromAccountStats(await client.getAccountStats(id));
-  } catch {
-    return null;
-  }
-}
-
-function totalsFromAccountStats(payload: Sub2APIAccountUsageStats): Sub2APIAccountStats | null {
-  const summary = payload.summary;
-  if (!summary) return null;
-
-  return {
-    requests: summary.total_requests,
-    tokens: summary.total_tokens,
-    cost: summary.total_cost,
-    standard_cost: summary.total_standard_cost,
-    user_cost: summary.total_user_cost
   };
 }

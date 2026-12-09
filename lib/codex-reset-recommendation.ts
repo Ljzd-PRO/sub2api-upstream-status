@@ -7,7 +7,8 @@ import type {
 const HOUR_MS = 60 * 60 * 1000;
 const WINDOW_DURATION_MS = {
   "5h": 5 * HOUR_MS,
-  "7d": 7 * 24 * HOUR_MS
+  "7d": 7 * 24 * HOUR_MS,
+  monthly: 30 * 24 * HOUR_MS
 } as const;
 const KNOWN_PAID_PLANS = new Set([
   "plus",
@@ -24,6 +25,15 @@ export function computeForecastRecommendation(
   now: number = Date.now()
 ): ForecastRecommendation {
   const fallbackBase = window.timeProgressUtilization ?? window.recommendedUtilization;
+  if (window.key === "monthly") {
+    const baseline = fallbackBase == null ? null : clamp(fallbackBase, 0, 100);
+    return {
+      timeProgressUtilization: baseline,
+      recommendedUtilization: baseline,
+      forecastApplied: false,
+      forecastProbability: null
+    };
+  }
   const resetAt = dateValue(window.resetsAt);
   const duration = WINDOW_DURATION_MS[window.key];
   const windowStart = resetAt == null ? null : resetAt - duration;

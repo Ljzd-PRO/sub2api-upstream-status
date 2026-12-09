@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { parseAccountIds } from "@/lib/env";
 import { computeForecastRecommendation } from "@/lib/codex-reset-recommendation";
 import {
+  buildAccountUsageFromExtra,
   buildOpenAIUsageFromExtra,
   buildSummary,
   normalizeAccount,
@@ -439,6 +440,47 @@ describe("normalizeAccount", () => {
         tokens: 12002000
       }
     });
+  });
+
+  it("extracts Kimi 5h and monthly usage from extra with time-based recommendation only", () => {
+    const kimiNow = new Date("2026-12-23T12:00:00Z");
+    const account = baseAccount({
+      id: 18,
+      name: "18159299081",
+      platform: "kimi",
+      type: "apikey",
+      extra: {
+        kimi_5h_used_percent: 20,
+        kimi_5h_reset_at: "2026-12-23T14:30:00Z",
+        kimi_weekly_used_percent: null,
+        kimi_weekly_reset_at: null,
+        kimi_monthly_used_percent: 12.5,
+        kimi_monthly_reset_at: "2027-01-08T00:00:00Z",
+        kimi_usage_updated_at: "2026-12-23T11:55:00Z"
+      }
+    });
+
+    const usage = buildAccountUsageFromExtra(account, kimiNow);
+    const status = normalizeAccount(account, usage, null, kimiNow);
+
+    expect(status.updatedAt).toBe("2026-12-23T11:55:00.000Z");
+    expect(status.windows.fiveHour.available).toBe(true);
+    expect(status.windows.fiveHour.source).toBe("account-extra");
+    expect(status.windows.fiveHour.utilization).toBe(20);
+    expect(status.windows.fiveHour.recommendedUtilization).toBe(50);
+    expect(status.windows.sevenDay.available).toBe(false);
+    expect(status.windows.monthly?.available).toBe(true);
+    expect(status.windows.monthly?.utilization).toBe(12.5);
+    expect(status.windows.monthly?.recommendedUtilization).toBe(50);
+
+    const rec = computeForecastRecommendation(
+      status.windows.monthly!,
+      status.planType,
+      resetForecast(),
+      kimiNow.getTime()
+    );
+    expect(rec.forecastApplied).toBe(false);
+    expect(rec.recommendedUtilization).toBe(50);
   });
 });
 

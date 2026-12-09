@@ -36,11 +36,15 @@ export function WindowMeter({
     0,
     Math.min(100, recommendation.timeProgressUtilization ?? 0)
   );
-  const elapsedDotPositions = window.key === "7d"
+  const elapsedDotPositions = window.key === "7d" || window.key === "monthly"
     ? getElapsedDotPositions(elapsedValue)
     : [];
   const hasStats = window.stats !== null;
-  const label = window.key === "5h" ? t("window.5h") : t("window.7d");
+  const label = window.key === "5h"
+    ? t("window.5h")
+    : window.key === "monthly"
+      ? t("window.monthly")
+      : t("window.7d");
   const recommendationText = formatRecommendationText(recommendation, t);
 
   return (

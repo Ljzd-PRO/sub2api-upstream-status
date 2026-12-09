@@ -1,7 +1,7 @@
 export type HealthStatus = "ok" | "warning" | "exhausted" | "unavailable";
 export type WindowState = "normal" | "warning" | "danger" | "exhausted" | "unknown";
 export type UsageSource = "passive" | "active" | "account-extra" | "none";
-export type UsageWindowKey = "5h" | "7d";
+export type UsageWindowKey = "5h" | "7d" | "monthly";
 export type CodexResetForecastSourceId = "codex-reset";
 export type CodexResetForecastState =
   | "unavailable"
@@ -63,6 +63,7 @@ export interface Sub2APIUsageInfo {
   updated_at?: string | null;
   five_hour?: Sub2APIUsageProgress | null;
   seven_day?: Sub2APIUsageProgress | null;
+  monthly?: Sub2APIUsageProgress | null;
   seven_day_sonnet?: Sub2APIUsageProgress | null;
   error?: string;
   error_code?: string;
@@ -204,6 +205,7 @@ export interface PanelAccountStatus {
   windows: {
     fiveHour: PanelUsageWindow;
     sevenDay: PanelUsageWindow;
+    monthly?: PanelUsageWindow;
   };
   today: PanelAccountTotals;
   usageError: string | null;
@@ -315,6 +317,12 @@ export interface CodexResetForecastSource {
   evidenceUrl: string | null;
 }
 
+export interface CodexResetForecastCommitment {
+  probability: number;
+  deadlineAt: string;
+  evidenceUrl: string | null;
+}
+
 export interface CodexResetForecastPayload {
   enabled: boolean;
   fetchedAt: string;
@@ -326,6 +334,7 @@ export interface CodexResetForecastPayload {
   lastResetAt: string | null;
   confidence: CodexResetForecastConfidence;
   expectedWindow: CodexResetForecastExpectedWindow | null;
+  commitment?: CodexResetForecastCommitment | null;
   scope: CodexResetForecastScope;
   agreement: {
     healthySources: number;

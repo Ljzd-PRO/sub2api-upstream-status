@@ -15,11 +15,13 @@ import type {
   Sub2APIUsageInfo,
   Sub2APIUsageProgress,
   UsageSource,
+  UsageWindowKey,
   WindowState
 } from "@/lib/types";
 
 const FIVE_HOUR_SECONDS = 5 * 60 * 60;
 const SEVEN_DAY_SECONDS = 7 * 24 * 60 * 60;
+const THIRTY_DAY_SECONDS = 30 * 24 * 60 * 60;
 
 export function shouldFetchPassiveUsage(account: Sub2APIAccount): boolean {
   const platform = account.platform.toLowerCase();
@@ -29,6 +31,42 @@ export function shouldFetchPassiveUsage(account: Sub2APIAccount): boolean {
 
 export function shouldFetchActiveUsage(account: Sub2APIAccount): boolean {
   return account.platform.toLowerCase() === "openai" && account.type.toLowerCase() === "oauth";
+}
+
+export function buildAccountUsageFromExtra(
+  account: Sub2APIAccount,
+  now: Date = new Date()
+): Sub2APIUsageInfo | null {
+  const platform = account.platform.toLowerCase();
+  if (platform === "openai") {
+    return buildOpenAIUsageFromExtra(account, now);
+  }
+  if (platform === "kimi") {
+    return buildKimiUsageFromExtra(account, now);
+  }
+  return null;
+}
+
+export function buildKimiUsageFromExtra(
+  account: Sub2APIAccount,
+  now: Date = new Date()
+): Sub2APIUsageInfo | null {
+  if (account.platform.toLowerCase() !== "kimi") {
+    return null;
+  }
+
+  const extra = account.extra ?? {};
+  const fiveHour = buildExtraProgress(extra, "kimi_5h", now);
+  const monthly = buildExtraProgress(extra, "kimi_monthly", now);
+
+  if (!fiveHour && !monthly) return null;
+
+  return {
+    source: "passive",
+    updated_at: parseDateLike(extra.kimi_usage_updated_at)?.toISOString() ?? account.updated_at ?? null,
+    five_hour: fiveHour,
+    monthly
+  };
 }
 
 export function buildOpenAIUsageFromExtra(
@@ -61,14 +99,16 @@ export function normalizeAccount(
   todayStats: Sub2APIAccountStats | null = null,
   openAIQuota: Sub2APIOpenAIQuotaUsage | null = null
 ): PanelAccountStatus {
+  const platform = account.platform.toLowerCase();
   const source: UsageSource =
-    account.platform.toLowerCase() === "openai" && usage && usage.source !== "active"
+    (platform === "openai" || platform === "kimi") && usage && usage.source !== "active"
       ? "account-extra"
       : usage?.source ?? "none";
 
   const fiveHour = normalizeWindow("5h", "5-hour window", usage?.five_hour ?? null, source, now);
   const sevenDay = normalizeWindow("7d", "7-day window", usage?.seven_day ?? null, source, now);
-  const { health, reason } = deriveHealth(account, fiveHour, sevenDay, usageError, now);
+  const monthly = normalizeWindow("monthly", "Monthly window", usage?.monthly ?? null, source, now);
+  const { health, reason } = deriveHealth(account, fiveHour, sevenDay, monthly, usageError, now);
 
   return {
     id: account.id,
@@ -89,7 +129,8 @@ export function normalizeAccount(
     permanentCredits: normalizePermanentCredits(account, openAIQuota),
     windows: {
       fiveHour,
-      sevenDay
+      sevenDay,
+      monthly
     },
     today: normalizeTotals(todayStats),
     usageError: usage?.error || usageError
@@ -309,7 +350,7 @@ export function normalizeConcurrency(account: Sub2APIAccount): PanelConcurrency 
 }
 
 function normalizeWindow(
-  key: "5h" | "7d",
+  key: UsageWindowKey,
   label: string,
   progress: Sub2APIUsageProgress | null,
   source: UsageSource,
@@ -338,7 +379,9 @@ function normalizeWindow(
   const remainingSeconds = computeRemainingSeconds(progress.remaining_seconds, resetAt, now);
   const expired = resetAt ? resetAt.getTime() <= now.getTime() : false;
   const utilization = hasUtilization ? (expired ? 0 : roundOne(Math.max(0, Number(progress.utilization)))) : null;
-  const timeProgressUtilization = expired ? 0 : computeRecommendedUtilization(key, remainingSeconds);
+  const timeProgressUtilization = expired
+    ? 0
+    : computeRecommendedUtilization(key, remainingSeconds, resetAt);
 
   return {
     key,
@@ -367,18 +410,43 @@ function normalizeWindowStats(stats: Sub2APIWindowStats | null): Sub2APIWindowSt
   };
 }
 
-function computeRecommendedUtilization(key: "5h" | "7d", remainingSeconds: number | null): number | null {
+function computeRecommendedUtilization(
+  key: UsageWindowKey,
+  remainingSeconds: number | null,
+  resetAt: Date | null = null
+): number | null {
   if (remainingSeconds == null) return null;
 
-  const windowSeconds = key === "5h" ? FIVE_HOUR_SECONDS : SEVEN_DAY_SECONDS;
+  const windowSeconds =
+    key === "5h"
+      ? FIVE_HOUR_SECONDS
+      : key === "7d"
+        ? SEVEN_DAY_SECONDS
+        : monthlyWindowSeconds(resetAt);
   const boundedRemaining = Math.max(0, Math.min(windowSeconds, remainingSeconds));
   return roundOne((1 - boundedRemaining / windowSeconds) * 100);
+}
+
+function monthlyWindowSeconds(resetAt: Date | null): number {
+  if (!resetAt) return THIRTY_DAY_SECONDS;
+  const start = new Date(resetAt.getTime());
+  const targetMonth = start.getUTCMonth() - 1;
+  const day = start.getUTCDate();
+  start.setUTCDate(1);
+  start.setUTCMonth(targetMonth);
+  const daysInTargetMonth = new Date(
+    Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0)
+  ).getUTCDate();
+  start.setUTCDate(Math.min(day, daysInTargetMonth));
+  const diffSeconds = Math.floor((resetAt.getTime() - start.getTime()) / 1000);
+  return diffSeconds > 0 ? diffSeconds : THIRTY_DAY_SECONDS;
 }
 
 function deriveHealth(
   account: Sub2APIAccount,
   fiveHour: PanelUsageWindow,
   sevenDay: PanelUsageWindow,
+  monthly: PanelUsageWindow,
   usageError: string | null,
   now: Date
 ): { health: HealthStatus; reason: string } {
@@ -399,15 +467,15 @@ function deriveHealth(
     return { health: "unavailable", reason: "account error" };
   }
 
-  if (fiveHour.state === "exhausted" || sevenDay.state === "exhausted") {
+  if (fiveHour.state === "exhausted" || sevenDay.state === "exhausted" || monthly.state === "exhausted") {
     return { health: "exhausted", reason: "usage exhausted" };
   }
 
-  if (fiveHour.state === "danger" || sevenDay.state === "danger") {
+  if (fiveHour.state === "danger" || sevenDay.state === "danger" || monthly.state === "danger") {
     return { health: "warning", reason: "usage high" };
   }
 
-  if (fiveHour.state === "warning" || sevenDay.state === "warning") {
+  if (fiveHour.state === "warning" || sevenDay.state === "warning" || monthly.state === "warning") {
     return { health: "warning", reason: "usage elevated" };
   }
 
@@ -423,12 +491,19 @@ function buildCodexProgress(
   window: "5h" | "7d",
   now: Date
 ): Sub2APIUsageProgress | null {
-  const prefix = window === "5h" ? "codex_5h" : "codex_7d";
+  return buildExtraProgress(extra, window === "5h" ? "codex_5h" : "codex_7d", now);
+}
+
+function buildExtraProgress(
+  extra: Record<string, unknown>,
+  prefix: "codex_5h" | "codex_7d" | "kimi_5h" | "kimi_monthly",
+  now: Date
+): Sub2APIUsageProgress | null {
   const used = numberFromUnknown(extra[`${prefix}_used_percent`]);
   if (used == null) return null;
 
   let resetAt = parseDateLike(extra[`${prefix}_reset_at`]);
-  if (!resetAt) {
+  if (!resetAt && prefix.startsWith("codex_")) {
     const resetAfterSeconds = numberFromUnknown(extra[`${prefix}_reset_after_seconds`]);
     if (resetAfterSeconds != null && resetAfterSeconds > 0) {
       const updatedAt = parseDateLike(extra.codex_usage_updated_at) ?? now;
@@ -441,7 +516,9 @@ function buildCodexProgress(
     utilization: expired ? 0 : used,
     resets_at: resetAt?.toISOString() ?? null,
     remaining_seconds: resetAt ? Math.max(0, Math.floor((resetAt.getTime() - now.getTime()) / 1000)) : 0,
-    window_stats: buildCodexWindowStatsFromExtra(extra, prefix)
+    window_stats: prefix.startsWith("codex_")
+      ? buildCodexWindowStatsFromExtra(extra, prefix as "codex_5h" | "codex_7d")
+      : null
   };
 }
 
