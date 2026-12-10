@@ -182,6 +182,10 @@ function planTypeLabel(planType: string | null, t: TFunction): string {
       return "Business";
     case "enterprise":
       return "Enterprise";
+    case "coding":
+      return t("account.planCoding");
+    case "api":
+      return t("account.planApi");
     default:
       return planType
         .split("-")

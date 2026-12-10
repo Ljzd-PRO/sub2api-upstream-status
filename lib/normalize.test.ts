@@ -449,6 +449,7 @@ describe("normalizeAccount", () => {
       name: "18159299081",
       platform: "kimi",
       type: "apikey",
+      credentials: { account_mode: "coding" },
       extra: {
         kimi_5h_used_percent: 20,
         kimi_5h_reset_at: "2026-12-23T14:30:00Z",
@@ -463,6 +464,7 @@ describe("normalizeAccount", () => {
     const usage = buildAccountUsageFromExtra(account, kimiNow);
     const status = normalizeAccount(account, usage, null, kimiNow);
 
+    expect(status.planType).toBe("coding");
     expect(status.updatedAt).toBe("2026-12-23T11:55:00.000Z");
     expect(status.windows.fiveHour.available).toBe(true);
     expect(status.windows.fiveHour.source).toBe("account-extra");

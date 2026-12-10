@@ -203,12 +203,19 @@ function normalizeAccountPlanType(
   account: Sub2APIAccount,
   quota: Sub2APIOpenAIQuotaUsage | null
 ): string | null {
-  return (
+  const explicitPlan =
     normalizePlanType(quota?.plan_type) ??
     normalizePlanType(account.credentials?.plan_type) ??
     normalizePlanType(account.extra?.plan_type) ??
-    normalizePlanType(account.extra?.chatgpt_plan_type)
-  );
+    normalizePlanType(account.extra?.chatgpt_plan_type);
+  if (explicitPlan) return explicitPlan;
+
+  if (account.platform.toLowerCase() === "kimi") {
+    const mode = normalizePlanType(account.credentials?.account_mode);
+    return mode === "coding" ? "coding" : "api";
+  }
+
+  return null;
 }
 
 export function normalizePlanType(value: unknown): string | null {
