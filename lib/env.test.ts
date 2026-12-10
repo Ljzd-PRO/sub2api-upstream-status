@@ -5,6 +5,7 @@ import {
   getOpenAIStatusConfig,
   getServerConfig,
   parseBooleanFlag,
+  parsePlatformOrder,
   parseUsageWindows
 } from "@/lib/env";
 
@@ -57,6 +58,9 @@ describe("getServerConfig", () => {
     };
 
     expect(getServerConfig(baseEnv).announcementsEnabled).toBe(true);
+    expect(getServerConfig(baseEnv).platformOrder).toEqual([]);
+    expect(getServerConfig({ ...baseEnv, SUB2API_PLATFORM_ORDER: "OpenAI" }).platformOrder).toEqual(["openai"]);
+    expect(getServerConfig({ ...baseEnv, PLATFORM_ORDER: "OpenAI, kimi, openai" }).platformOrder).toEqual(["openai", "kimi"]);
     expect(getServerConfig({ ...baseEnv, ENABLE_ANNOUNCEMENTS: "false" }).announcementsEnabled).toBe(false);
     expect(getServerConfig({ ...baseEnv, ENABLE_ANNOUNCEMENTS: "invalid" }).announcementsEnabled).toBe(true);
   });
@@ -76,6 +80,14 @@ describe("parseUsageWindows", () => {
 
   it("falls back to both windows when no supported value is present", () => {
     expect(parseUsageWindows("daily,monthly")).toEqual(["5h", "7d"]);
+  });
+});
+
+describe("parsePlatformOrder", () => {
+  it("normalizes and deduplicates comma or whitespace separated platform names", () => {
+    expect(parsePlatformOrder(undefined)).toEqual([]);
+    expect(parsePlatformOrder("   ")).toEqual([]);
+    expect(parsePlatformOrder("OpenAI, Kimi  openai")).toEqual(["openai", "kimi"]);
   });
 });
 

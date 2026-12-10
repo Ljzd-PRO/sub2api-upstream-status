@@ -49,6 +49,7 @@ Create `.env` from `.env.example`.
 - `SUB2API_BASE_URL`: sub2api host, with or without `/api/v1`
 - `SUB2API_ADMIN_API_KEY`: admin API key sent server-side as `x-api-key`
 - `SUB2API_ACCOUNT_IDS`: comma or space separated upstream account IDs to show
+- `SUB2API_PLATFORM_ORDER`: optional comma or space separated platform priority within the same availability tier (for example `openai` or `openai,kimi`; unlisted platforms follow without extra fixed ordering; `PLATFORM_ORDER` is also accepted)
 - `MASK_ACCOUNT_NAMES`: set to `true` to mask account names in the public API and UI
 - `DISPLAY_USAGE_WINDOWS`: visible usage windows, `5h`, `7d`, or `5h,7d` (default)
 - `ENABLE_ANNOUNCEMENTS`: show the latest active sub2api announcement, default `true`

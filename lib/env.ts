@@ -16,6 +16,7 @@ export interface ServerConfig {
   requestTimeoutMs: number;
   panelTitle: string;
   visibleUsageWindows: UsageWindowKey[];
+  platformOrder: string[];
   announcementsEnabled: boolean;
 }
 
@@ -95,6 +96,22 @@ export function parseBooleanFlag(value: string | undefined, fallback = false): b
   return fallback;
 }
 
+export function parsePlatformOrder(value: string | undefined): string[] {
+  if (!value?.trim()) return [];
+
+  const seen = new Set<string>();
+  const order: string[] = [];
+
+  for (const raw of value.split(/[,\s]+/)) {
+    const normalized = raw.trim().toLowerCase();
+    if (!normalized || seen.has(normalized)) continue;
+    seen.add(normalized);
+    order.push(normalized);
+  }
+
+  return order;
+}
+
 export function parseUsageWindows(value: string | undefined): UsageWindowKey[] {
   if (!value?.trim()) return [...DEFAULT_USAGE_WINDOWS];
 
@@ -143,6 +160,7 @@ export function getServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCon
     ),
     panelTitle: env.NEXT_PUBLIC_PANEL_TITLE?.trim() || DEFAULT_TITLE,
     visibleUsageWindows: parseUsageWindows(env.DISPLAY_USAGE_WINDOWS),
+    platformOrder: parsePlatformOrder(env.SUB2API_PLATFORM_ORDER?.trim() ? env.SUB2API_PLATFORM_ORDER : env.PLATFORM_ORDER),
     announcementsEnabled: parseBooleanFlag(env.ENABLE_ANNOUNCEMENTS, true)
   };
 }

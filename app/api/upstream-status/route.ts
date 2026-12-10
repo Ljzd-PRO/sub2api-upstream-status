@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { readAccountStats } from "@/lib/account-stats-cache";
+import { compareAccountCards, resolvePlatformRank } from "@/lib/account-card-order";
 import { ConfigError, getServerConfig } from "@/lib/env";
 import {
   buildAccountUsageFromExtra,
@@ -32,9 +33,9 @@ export async function GET() {
       config.accountIds.map((id) => fetchAccountStatus(client, id, now, config.maskAccountNames))
     );
 
-    const accounts = results.map((result) => {
-      if (result.account) return result.account;
-      return normalizeAccount(
+    const accounts = results
+      .map((result) => {
+        const account = result.account ?? normalizeAccount(
           {
             id: result.id,
             name: `Account ${result.id}`,
@@ -48,13 +49,19 @@ export async function GET() {
           result.error,
           now
         );
-    });
+        return {
+          ...account,
+          platformRank: resolvePlatformRank(account.platform, config.platformOrder)
+        };
+      })
+      .sort((a, b) => compareAccountCards(a, b, config.platformOrder));
 
     const payload: PanelPayload = {
       generatedAt: now.toISOString(),
       refreshIntervalSeconds: config.refreshIntervalSeconds,
       title: config.panelTitle,
       visibleUsageWindows: config.visibleUsageWindows,
+      platformOrder: config.platformOrder,
       summary: buildSummary(accounts),
       accounts
     };

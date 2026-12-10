@@ -189,6 +189,7 @@ export interface PanelAccountStatus {
   id: number;
   name: string;
   platform: string;
+  platformRank?: number;
   type: string;
   planType: string | null;
   status: string;
@@ -230,6 +231,7 @@ export interface PanelPayload {
   refreshIntervalSeconds: number;
   title: string;
   visibleUsageWindows: UsageWindowKey[];
+  platformOrder?: string[];
   summary: PanelSummary;
   accounts: PanelAccountStatus[];
 }
