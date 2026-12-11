@@ -5,7 +5,26 @@ import (
 	"time"
 
 	"github.com/Ljzd-PRO/sub2api-model-monitor/internal/store"
+	"github.com/Ljzd-PRO/sub2api-model-monitor/internal/sub2api"
 )
+
+func TestResolveCopiesRequestedEffortToTarget(t *testing.T) {
+	stream := true
+	config := Config{
+		InstanceID: "test",
+		Jobs: []Job{{Models: []Model{
+			{RequestedModel: "configured", Effort: "high", Stream: &stream},
+			{RequestedModel: "default", Stream: &stream},
+		}}},
+	}
+	targets, err := config.Resolve([]sub2api.Account{{ID: 17, Platform: "openai"}}, time.Now())
+	if err != nil || len(targets) != 2 {
+		t.Fatalf("resolved targets: %+v, %v", targets, err)
+	}
+	if targets[0].RequestedEffort != "high" || targets[1].RequestedEffort != "" {
+		t.Fatalf("requested effort did not follow model configuration: %+v", targets)
+	}
+}
 
 func TestAdvanceIntervalCatchup(t *testing.T) {
 	base := time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)

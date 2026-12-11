@@ -12,7 +12,7 @@ import (
 var _ publicapi.Reader = (*Store)(nil)
 
 func (s *Store) Targets(ctx context.Context, filter publicapi.Filter) ([]publicapi.Target, error) {
-	query := `SELECT t.account_id, t.requested_model, t.expected_models, t.public_alias, t.next_at,
+	query := `SELECT t.account_id, t.requested_model, t.requested_effort, t.expected_models, t.public_alias, t.next_at,
         COALESCE((SELECT min(q.due_at) FROM tasks q WHERE q.target_key=t.key AND q.state='queued'), 0),
         (SELECT q.public_result FROM tasks q WHERE q.target_key=t.key AND q.state='finished'
             ORDER BY q.started_at DESC, q.id DESC LIMIT 1),
@@ -39,7 +39,7 @@ func (s *Store) Targets(ctx context.Context, filter publicapi.Filter) ([]publica
 		var target publicapi.Target
 		var next, queued int64
 		var expected, attempt, valid []byte
-		if err := rows.Scan(&target.AccountID, &target.RequestedModel, &expected, &target.PublicAlias, &next,
+		if err := rows.Scan(&target.AccountID, &target.RequestedModel, &target.RequestedEffort, &expected, &target.PublicAlias, &next,
 			&queued, &attempt, &valid); err != nil {
 			return nil, err
 		}

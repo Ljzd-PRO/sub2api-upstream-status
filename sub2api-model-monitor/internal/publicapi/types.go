@@ -36,6 +36,7 @@ type Target struct {
 	PublicAlias     string     `json:"alias,omitempty"`
 	AccountID       int64      `json:"accountId"`
 	RequestedModel  string     `json:"requestedModel"`
+	RequestedEffort string     `json:"requestedEffort,omitempty"`
 	ExpectedModels  []string   `json:"expectedModels"`
 	LastAttempt     *Run       `json:"lastAttempt"`
 	LastScoredRun   *Run       `json:"lastScoredRun"`

@@ -54,16 +54,23 @@ var httpErrors = map[string]responseCode{
 // collection outcomes plus the underlying model observation.
 type runResponse struct {
 	Run
-	OutcomeCode       int     `json:"outcomeCode"`
-	StatusCode        *string `json:"statusCode,omitempty"`
-	ConsecutiveRounds *int    `json:"consecutiveRounds,omitempty"`
-	ReasonCode        int     `json:"reasonCode,omitempty"`
-	Message           string  `json:"message,omitempty"`
+	OutcomeCode           int     `json:"outcomeCode"`
+	StatusCode            *string `json:"statusCode,omitempty"`
+	ConsecutiveRounds     *int    `json:"consecutiveRounds,omitempty"`
+	ReasonCode            int     `json:"reasonCode,omitempty"`
+	Message               string  `json:"message,omitempty"`
+	ExpectedModelsCovered *bool   `json:"expectedModelsCovered,omitempty"`
 }
 
 func publishRun(run Run) runResponse {
 	reason := reasons[run.ReasonCode]
-	return runResponse{Run: run, OutcomeCode: outcomes[run.StatusCode], ReasonCode: reason.code, Message: reason.message}
+	response := runResponse{Run: run, OutcomeCode: outcomes[run.StatusCode], ReasonCode: reason.code, Message: reason.message}
+	switch run.StatusCode {
+	case "consistent", "suspected_drift", "persistent_drift", "reference_uncovered":
+		covered := run.StatusCode != "reference_uncovered"
+		response.ExpectedModelsCovered = &covered
+	}
+	return response
 }
 
 type targetResponse struct {

@@ -115,7 +115,7 @@ func inspectSnapshot(ctx context.Context, path string, pause bool) error {
 	if err != nil {
 		return err
 	}
-	if version != schemaVersion || appID != applicationID {
+	if appID != applicationID || (version != 1 && version != schemaVersion) {
 		return errors.New("snapshot does not have a supported monitor schema")
 	}
 	var result string

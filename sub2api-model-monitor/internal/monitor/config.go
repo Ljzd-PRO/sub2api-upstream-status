@@ -281,7 +281,7 @@ func (c *Config) Resolve(accounts []sub2api.Account, now time.Time) ([]Target, e
 				targets = append(targets, Target{
 					Target: store.Target{
 						Key: fmt.Sprintf("%x", sha256.Sum256(fingerprint)), AccountID: account.ID,
-						RequestedModel: model.RequestedModel, ExpectedModels: model.ExpectedModels,
+						RequestedModel: model.RequestedModel, RequestedEffort: model.Effort, ExpectedModels: model.ExpectedModels,
 						Published:   slices.Contains(c.Public.AccountIDs, account.ID) && !slices.Contains(c.Public.HideModels, model.RequestedModel),
 						PublicAlias: c.Public.Aliases[account.ID], NextBase: base, NextAt: job.Schedule.jitter(base),
 					},

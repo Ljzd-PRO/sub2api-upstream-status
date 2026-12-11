@@ -106,6 +106,10 @@ model-monitor restore -config /path/to/restore.yaml -file /path/to/monitor-backu
 
 面板按实例、数字 `accountId` 和 `requestedModel` 关联。公开接口只读已存记录。每轮提供数字 `outcomeCode`、可选数字 `reasonCode`，以及模型候选、家族、评分、采样数、参考库版本、时间和复测关联。HTTP 错误提供数字 `code` 和英文 `message`。接入方用原始记录实现自己的判断规则及展示文案。服务内部根据连续采样安排自动复测。[OpenAPI 接口契约](openapi.yaml) · [Dubias 对排名的说明](https://lm.ikale.io/docs/sdk/)
 
+账号状态中的 `models[].requestedEffort` 对应当前检测目标配置的 `effort`。配置为空时使用上游默认值，响应省略该字段。
+
+评分记录在覆盖情况明确时返回 `expectedModelsCovered`。值为 `false` 表示参考库缺少该轮配置的预期模型，候选排名仍可单独展示。
+
 ## 验收记录
 
 2026-12-12（北京时间），在本地隔离 Docker 环境运行官方 Sub2API `v0.2.27`、模拟文本上游和 `linux/amd64` 检测服务镜像。两个 OpenAI API Key 账号依次进入同一个检测分组。通过 Responses SSE 完成两轮定时检测，各取得 3 条样本。6 条样本均有独立的用量记录，账号、分组和 Key ID 全部匹配。两轮模拟样本的公开结果均为「结果不确定」。另外通过实际网关验证了同两账号的 Chat Completions JSON 请求归属。

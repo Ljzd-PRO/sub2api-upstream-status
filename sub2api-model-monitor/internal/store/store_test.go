@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -9,6 +10,60 @@ import (
 	"github.com/Ljzd-PRO/sub2api-model-monitor/internal/publicapi"
 	"github.com/Ljzd-PRO/sub2api-model-monitor/internal/sub2api"
 )
+
+func TestRestoreVersionOnePreservesTargetsAndEffortCanBeRefreshed(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	backup := filepath.Join(dir, "v1.sqlite")
+	file, err := os.Create(backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	source, err := openSQLite(backup, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := time.Date(2026, 12, 12, 3, 0, 0, 0, time.UTC)
+	if _, err := source.ExecContext(ctx, schemaV1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.ExecContext(ctx, `INSERT INTO targets
+        (key, account_id, requested_model, expected_models, active, published, public_alias, next_at, next_base)
+        VALUES ('configured', 17, 'model-a', '["model-a"]', 1, 1, '', ?, ?)`, encodeTime(next), encodeTime(next)); err != nil {
+		t.Fatal(err)
+	}
+	if err := source.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	destination := filepath.Join(dir, "restored.sqlite")
+	if err := Restore(ctx, backup, destination); err != nil {
+		t.Fatal(err)
+	}
+	repo, err := Open(destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = repo.Close() })
+	active, err := repo.ActiveTargets(ctx)
+	if err != nil || len(active) != 1 || active[0].RequestedEffort != "" || !active[0].NextAt.Equal(next) {
+		t.Fatalf("restored target: %+v, %v", active, err)
+	}
+	active[0].RequestedEffort = "high"
+	active[0].NextAt = next.Add(time.Hour)
+	if err := repo.SyncTargets(ctx, active); err != nil {
+		t.Fatal(err)
+	}
+	public, err := repo.Targets(ctx, publicapi.Filter{AccountID: 17})
+	if err != nil || len(public) != 1 || public[0].RequestedEffort != "high" ||
+		public[0].NextScheduledAt == nil || !public[0].NextScheduledAt.Equal(next) {
+		t.Fatalf("updated public target: %+v, %v", public, err)
+	}
+}
 
 func TestRestartPreservesEvidenceAndBudget(t *testing.T) {
 	ctx := t.Context()

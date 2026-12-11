@@ -143,6 +143,7 @@ components:
         accountId: {type: integer, format: int64}
         alias: {type: string, description: Operator-configured public alias}
         requestedModel: {type: string}
+        requestedEffort: {type: string, description: Reasoning effort configured for the current detection target. Omitted when the target uses the upstream default.}
         expectedModels: {type: array, items: {type: string}}
         lastAttempt:
           oneOf:
@@ -162,6 +163,7 @@ components:
         accountId: {type: integer, format: int64}
         requestedModel: {type: string}
         expectedModels: {type: array, items: {type: string}}
+        expectedModelsCovered: {type: boolean, description: Whether the run established that the reference dataset covers the expected models. Omitted when coverage is unknown.}
         candidateModel: {type: string}
         outcomeCode: {$ref: "#/components/schemas/DetectionOutcome"}
         message: {type: string, description: English diagnostic message}

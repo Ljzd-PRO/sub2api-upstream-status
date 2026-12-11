@@ -75,7 +75,7 @@ func sampleHandler() (*memoryReader, http.Handler) {
 		targets: []Target{
 			{AccountID: 7, RequestedModel: "B"},
 			{AccountID: 3, RequestedModel: "A", PublicAlias: "Primary"},
-			{AccountID: 7, RequestedModel: "A", LastAttempt: &Run{StatusCode: "unavailable", ReasonCode: "timeout"}, LastScoredRun: &Run{StatusCode: "consistent"}},
+			{AccountID: 7, RequestedModel: "A", RequestedEffort: "high", LastAttempt: &Run{StatusCode: "unavailable", ReasonCode: "timeout"}, LastScoredRun: &Run{StatusCode: "consistent"}},
 		},
 		runs: []Run{
 			{AccountID: 7, RunID: "b", StartedAt: at, RequestedModel: "A"},
@@ -100,8 +100,12 @@ func TestBrowseAndRevalidate(t *testing.T) {
 		t.Fatalf("unexpected accounts: %s", w.Body.String())
 	}
 	model := response.Accounts[1].Models[0]
-	if model.RequestedModel != "A" || model.LastScoredRun.OutcomeCode != 200 || model.LastAttempt.OutcomeCode != 250 || model.LastAttempt.ReasonCode != 1015 {
+	if model.RequestedModel != "A" || model.RequestedEffort != "high" ||
+		model.LastScoredRun.OutcomeCode != 200 || model.LastAttempt.OutcomeCode != 250 || model.LastAttempt.ReasonCode != 1015 {
 		t.Fatalf("summary lost measurements: %+v", model)
+	}
+	if strings.Count(w.Body.String(), `"requestedEffort"`) != 1 {
+		t.Fatalf("reasoning effort should be omitted when unset: %s", w.Body.String())
 	}
 	if model.LastAttempt.Message != "Detection request timed out" || strings.Contains(w.Body.String(), `"label"`) ||
 		strings.Contains(w.Body.String(), `"statusCode"`) || strings.Contains(w.Body.String(), `"consecutiveRounds"`) {
@@ -121,6 +125,36 @@ func TestBrowseAndRevalidate(t *testing.T) {
 	}
 	if w = request(h, "GET", "/public/v1/accounts?accountId=7&model=B", nil); !strings.Contains(w.Body.String(), "\"outcomeCode\":200") || strings.Contains(w.Body.String(), `"statusCode"`) {
 		t.Fatal(w.Body.String())
+	}
+}
+
+func TestPublicRunReportsReferenceCoverageWhenKnown(t *testing.T) {
+	for _, tc := range []struct {
+		status   string
+		fragment string
+	}{
+		{"consistent", `"expectedModelsCovered":true`},
+		{"suspected_drift", `"expectedModelsCovered":true`},
+		{"persistent_drift", `"expectedModelsCovered":true`},
+		{"reference_uncovered", `"expectedModelsCovered":false`},
+		{"uncertain", ""},
+		{"unavailable", ""},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			s, h := sampleHandler()
+			s.runs[0].StatusCode = tc.status
+			w := request(h, "GET", "/public/v1/runs/b", nil)
+			if w.Code != 200 {
+				t.Fatalf("run response: %d %s", w.Code, w.Body.String())
+			}
+			if tc.fragment == "" {
+				if strings.Contains(w.Body.String(), `"expectedModelsCovered"`) {
+					t.Fatalf("coverage must be omitted when unknown: %s", w.Body.String())
+				}
+			} else if !strings.Contains(w.Body.String(), tc.fragment) {
+				t.Fatalf("missing %s in %s", tc.fragment, w.Body.String())
+			}
+		})
 	}
 }
 

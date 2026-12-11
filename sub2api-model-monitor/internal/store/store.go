@@ -16,7 +16,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 1
+const schemaVersion = 2
 
 const applicationID = 0x534D4D31
 
@@ -24,7 +24,7 @@ type Store struct {
 	db *sql.DB
 }
 
-var schema = `
+const schemaV1 = `
 CREATE TABLE IF NOT EXISTS metadata (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -131,7 +131,7 @@ func initialize(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	switch {
-	case version == schemaVersion && appID == applicationID:
+	case appID == applicationID && (version == 1 || version == schemaVersion):
 	case version == 0 && appID == 0:
 		var objects int
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'`).Scan(&objects); err != nil {
@@ -140,11 +140,18 @@ func initialize(ctx context.Context, db *sql.DB) error {
 		if objects != 0 {
 			return errors.New("the database belongs to a different application")
 		}
-		if _, err := tx.ExecContext(ctx, schema); err != nil {
+		if _, err := tx.ExecContext(ctx, schemaV1); err != nil {
 			return fmt.Errorf("create monitor schema: %w", err)
 		}
+		version = 1
 	default:
 		return fmt.Errorf("unsupported monitor database schema (application %d, version %d)", appID, version)
+	}
+	if version == 1 {
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE targets ADD COLUMN requested_effort TEXT NOT NULL DEFAULT '';
+            PRAGMA user_version = 2`); err != nil {
+			return fmt.Errorf("migrate monitor schema to version 2: %w", err)
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS recent_probe
         ON tasks(finished_at DESC, id DESC) WHERE state='finished' AND reservations>0`); err != nil {
@@ -221,15 +228,16 @@ func (s *Store) Prune(ctx context.Context, before time.Time) error {
 }
 
 type Target struct {
-	Key            string
-	AccountID      int64
-	RequestedModel string
-	ExpectedModels []string
-	Published      bool
-	PublicAlias    string
-	NextAt         time.Time
-	NextBase       time.Time
-	Missed         int64
+	Key             string
+	AccountID       int64
+	RequestedModel  string
+	RequestedEffort string
+	ExpectedModels  []string
+	Published       bool
+	PublicAlias     string
+	NextAt          time.Time
+	NextBase        time.Time
+	Missed          int64
 }
 
 // SyncTargets installs a complete set atomically. Removed targets keep their
@@ -249,12 +257,13 @@ func (s *Store) SyncTargets(ctx context.Context, targets []Target) error {
 			return err
 		}
 		updated, err := tx.ExecContext(ctx, `INSERT INTO targets
-            (key, account_id, requested_model, expected_models, active, published, public_alias, next_at, next_base, missed)
-            VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
-            ON CONFLICT(key) DO UPDATE SET active=1, published=excluded.published, public_alias=excluded.public_alias
+            (key, account_id, requested_model, requested_effort, expected_models, active, published, public_alias, next_at, next_base, missed)
+            VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
+            ON CONFLICT(key) DO UPDATE SET active=1, published=excluded.published, public_alias=excluded.public_alias,
+                requested_effort=excluded.requested_effort
             WHERE targets.account_id=excluded.account_id AND targets.requested_model=excluded.requested_model
               AND targets.expected_models=excluded.expected_models`, target.Key, target.AccountID, target.RequestedModel,
-			string(expected), target.Published, target.PublicAlias, encodeTime(target.NextAt), encodeTime(target.NextBase), target.Missed)
+			target.RequestedEffort, string(expected), target.Published, target.PublicAlias, encodeTime(target.NextAt), encodeTime(target.NextBase), target.Missed)
 		if err != nil {
 			return err
 		}
@@ -274,7 +283,7 @@ func (s *Store) SyncTargets(ctx context.Context, targets []Target) error {
 }
 
 func (s *Store) ActiveTargets(ctx context.Context) ([]Target, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT key, account_id, requested_model, expected_models, published,
+	rows, err := s.db.QueryContext(ctx, `SELECT key, account_id, requested_model, requested_effort, expected_models, published,
         public_alias, next_at, next_base, missed FROM targets WHERE active=1 ORDER BY account_id, requested_model`)
 	if err != nil {
 		return nil, err
@@ -285,7 +294,7 @@ func (s *Store) ActiveTargets(ctx context.Context) ([]Target, error) {
 		var t Target
 		var expected []byte
 		var at, base int64
-		if err := rows.Scan(&t.Key, &t.AccountID, &t.RequestedModel, &expected, &t.Published, &t.PublicAlias, &at, &base, &t.Missed); err != nil {
+		if err := rows.Scan(&t.Key, &t.AccountID, &t.RequestedModel, &t.RequestedEffort, &expected, &t.Published, &t.PublicAlias, &at, &base, &t.Missed); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(expected, &t.ExpectedModels); err != nil {
