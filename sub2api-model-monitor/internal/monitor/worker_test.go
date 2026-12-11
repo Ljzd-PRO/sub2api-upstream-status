@@ -195,16 +195,26 @@ func TestWorkerRoundTrip(t *testing.T) {
 			for range 2 {
 				w := httptest.NewRecorder()
 				handler.ServeHTTP(w, httptest.NewRequest("GET", "/public/v1/accounts/17/history?model=configured-alias", nil))
-				var history struct{ Runs []publicapi.Run }
+				var history struct {
+					Runs []struct {
+						StatusCode       int
+						ReasonCode       int
+						Message          string
+						CandidateModel   string
+						Probability      *float64
+						SamplesUsed      int
+						ReferenceVersion string
+					}
+				}
 				if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &history) != nil || len(history.Runs) != 1 {
 					t.Fatalf("history: %d %s", w.Code, w.Body.String())
 				}
 				run := history.Runs[0]
 				if wrong {
-					if run.ReasonCode != "attribution_unverified" || run.CandidateModel != "" || run.Probability != nil || run.StatusCode != "unavailable" {
+					if run.ReasonCode != 1010 || run.CandidateModel != "" || run.Probability != nil || run.StatusCode != 250 {
 						t.Fatalf("wrong-account verdict: %+v", run)
 					}
-				} else if run.StatusCode != "consistent" || run.SamplesUsed != 3 || run.CandidateModel == "" || run.ReferenceVersion != ref.Digest {
+				} else if run.StatusCode != 200 || run.SamplesUsed != 3 || run.CandidateModel == "" || run.ReferenceVersion != ref.Digest {
 					t.Fatalf("scored run: %+v", run)
 				}
 			}

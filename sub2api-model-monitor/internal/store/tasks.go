@@ -264,7 +264,7 @@ func (s *Store) Interrupt(ctx context.Context, at time.Time) error {
 	if encodeTime(at) < startedAt {
 		at = decodeTime(startedAt)
 	}
-	return s.Finish(ctx, id, publicapi.Run{StatusCode: "interrupted", Label: "检测中断", FinishedAt: &at}, false, nil, nil)
+	return s.Finish(ctx, id, publicapi.Run{StatusCode: "interrupted", FinishedAt: &at}, false, nil, nil)
 }
 
 func (s *Store) LastValid(ctx context.Context, targetKey, referenceVersion string) (*publicapi.Run, error) {

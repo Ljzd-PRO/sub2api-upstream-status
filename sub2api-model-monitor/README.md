@@ -105,6 +105,8 @@ model-monitor restore -config /path/to/restore.yaml -file /path/to/monitor-backu
 
 面板按实例与数字 `accountId` 关联，并在账号内按 `requestedModel` 区分任务。候选在当前参考库中最接近采样指纹。一次结果为「疑似偏移」，独立复测持续指向同一预期外候选时为「持续偏移」。与模型能力或版本身份有关的判断还需要独立证据。公开接口只读已存结果，页面刷新不会产生生成请求。[OpenAPI 接口契约](openapi.yaml) · [Dubias 对排名的说明](https://lm.ikale.io/docs/sdk/)
 
+状态以数字 `statusCode`、可选的数字 `reasonCode` 和英文 `message` 返回。例如 210 表示疑似偏移，220 表示持续偏移。面板可按数字码选择文案和语言，读取既有历史也使用相同的契约。HTTP 错误保留相应状态码，JSON 提供数字 `code` 和英文 `message`。
+
 ## 验收记录
 
 2026-12-12（北京时间），在本地隔离 Docker 环境运行官方 Sub2API `v0.2.27`、模拟文本上游和 `linux/amd64` 检测服务镜像。两个 OpenAI API Key 账号依次进入同一个检测分组。通过 Responses SSE 完成两轮定时检测，各取得 3 条样本。6 条样本均有独立的用量记录，账号、分组和 Key ID 全部匹配。两轮模拟样本的公开结果均为「结果不确定」。另外通过实际网关验证了同两账号的 Chat Completions JSON 请求归属。

@@ -199,7 +199,7 @@ func (w *Worker) tick(ctx context.Context, targets []Target, now time.Time) erro
 	}
 	target, ok := byKey[task.TargetKey]
 	if !ok {
-		result := failure("not_configured", "检测配置已变更")
+		result := failure("not_configured")
 		finishedAt := time.Now()
 		result.FinishedAt = &finishedAt
 		return w.Store.Finish(ctx, task.ID, result, false, nil, nil)
@@ -283,28 +283,28 @@ func (w *Worker) recover(ctx context.Context) error {
 func (w *Worker) measure(ctx context.Context, task store.Task, target Target) (run publicapi.Run, valid bool, proof *evidence, recheckAt *time.Time) {
 	ref := w.ref
 	run = publicapi.Run{SDKVersion: dubias.SDKVersion, ReferenceVersion: ref.Digest, ReferenceBuiltAt: ref.BuiltAt}
-	fail := func(code, reason string) (publicapi.Run, bool, *evidence, *time.Time) {
-		failed := failure(code, reason)
+	fail := func(code string) (publicapi.Run, bool, *evidence, *time.Time) {
+		failed := failure(code)
 		failed.SDKVersion, failed.ReferenceVersion, failed.ReferenceBuiltAt = run.SDKVersion, run.ReferenceVersion, run.ReferenceBuiltAt
 		return failed, false, proof, nil
 	}
 	account, err := w.Client.Account(ctx, target.AccountID)
 	if err != nil {
-		return fail("account_unavailable", "暂时无法读取账号")
+		return fail("account_unavailable")
 	}
 	if !account.Available(time.Now()) {
-		return fail("account_unschedulable", "账号当前不可调度")
+		return fail("account_unschedulable")
 	}
 	if account.Platform != target.Account.Platform || account.Type != target.Account.Type {
-		return fail("account_changed", "账号配置已变更")
+		return fail("account_changed")
 	}
 	challenges, err := dubias.Challenges()
 	if err != nil {
-		return fail("challenge_error", "无法生成检测题")
+		return fail("challenge_error")
 	}
 	if err := w.Router.Prepare(ctx, account.ID); err != nil {
 		slog.Warn("probe routing failed", "accountId", account.ID, "error", err)
-		return fail("routing_error", "无法将检测分组切换到该账号")
+		return fail("routing_error")
 	}
 	// The admin readback sees the database immediately. Sub2API scheduling
 	// snapshots take another outbox poll to consume the membership update.
@@ -312,20 +312,20 @@ func (w *Worker) measure(ctx context.Context, task store.Task, target Target) (r
 	defer settle.Stop()
 	select {
 	case <-ctx.Done():
-		return fail("interrupted", "检测已中断")
+		return fail("interrupted")
 	case <-settle.C:
 	}
 	if err := w.Router.Verify(ctx, account.ID); err != nil {
-		return fail("routing_error", "检测分组当前与目标账号不匹配")
+		return fail("routing_error")
 	}
 	day := time.Now().In(w.Config.location).Format(time.DateOnly)
 	reserved, err := w.Store.ReserveRound(ctx, task.ID, day, w.Config.DailyRequestLimit)
 	if err != nil {
 		slog.Warn("probe budget reservation failed", "task", task.ID, "error", err)
-		return fail("storage_error", "暂时无法记录检测预算")
+		return fail("storage_error")
 	}
 	if !reserved {
-		return fail("daily_budget", "已达到当日检测请求上限")
+		return fail("daily_budget")
 	}
 	proof = &evidence{}
 	probeCtx, cancel := context.WithTimeout(ctx, target.Model.Timeout+attributionWindow)
@@ -345,15 +345,15 @@ func (w *Worker) measure(ctx context.Context, task store.Task, target Target) (r
 	var usedIDs []string
 	for _, challenge := range challenges {
 		if err := w.Router.Verify(sampleCtx, account.ID); err != nil {
-			return fail("routing_error", "检测分组当前与目标账号不匹配")
+			return fail("routing_error")
 		}
 		sample, err := dubias.Collect(sampleCtx, w.HTTPClient, cfg, challenge)
 		item := sampleEvidence{Prompt: challenge.Prompt, Sample: sample}
 		proof.samples = append(proof.samples, item)
 		if err != nil {
-			code, reason := sampleFailure(sample.HTTPStatus, err)
+			code := sampleFailure(sample.HTTPStatus, err)
 			proof.samples[len(proof.samples)-1].ErrorCode = code
-			return fail(code, reason)
+			return fail(code)
 		}
 		good = append(good, sample)
 	}
@@ -364,14 +364,14 @@ func (w *Worker) measure(ctx context.Context, task store.Task, target Target) (r
 		match, err := w.attribute(attrCtx, sample.ClientRequestID, target.AccountID)
 		if err != nil || match.RequestID == "" || slices.Contains(usedIDs, match.RequestID) {
 			proof.samples[index].ErrorCode = "attribution_unverified"
-			return fail("attribution_unverified", "无法确认命中账号")
+			return fail("attribution_unverified")
 		}
 		usedIDs = append(usedIDs, match.RequestID)
 		proof.samples[index].Usage = &match
 	}
 	analysis, err := ref.Score(good)
 	if err != nil || analysis == nil {
-		return fail("score_error", "无法为检测回答评分")
+		return fail("score_error")
 	}
 	proof.analysis = analysis
 	run.CandidateModel = analysis.Prediction
@@ -380,28 +380,28 @@ func (w *Worker) measure(ctx context.Context, task store.Task, target Target) (r
 		run.Probability = analysis.Probability
 	}
 	if analysis.Decision != "scored" {
-		run.StatusCode, run.Label = "uncertain", "结果不确定"
+		run.StatusCode = "uncertain"
 		return run, false, proof, nil
 	}
 	if len(target.ExpectedModels) == 0 || slices.ContainsFunc(target.ExpectedModels, func(id string) bool {
 		_, exists := ref.Models[id]
 		return !exists
 	}) {
-		run.StatusCode, run.Label = "reference_uncovered", "参考库未覆盖"
+		run.StatusCode = "reference_uncovered"
 		return run, false, proof, nil
 	}
 	if slices.Contains(target.ExpectedModels, run.CandidateModel) {
-		run.StatusCode, run.Label = "consistent", "与预期一致"
+		run.StatusCode = "consistent"
 		return run, true, proof, nil
 	}
 	previous, err := w.Store.LastValid(ctx, target.Key, ref.Digest)
 	if err != nil {
-		return fail("storage_error", "暂时无法读取历史结论")
+		return fail("storage_error")
 	}
-	run.StatusCode, run.Label, run.ConsecutiveRounds = "suspected_drift", "疑似偏移", 1
+	run.StatusCode, run.ConsecutiveRounds = "suspected_drift", 1
 	if previous != nil && previous.CandidateModel == run.CandidateModel &&
 		(previous.StatusCode == "suspected_drift" || previous.StatusCode == "persistent_drift") {
-		run.StatusCode, run.Label = "persistent_drift", "持续偏移"
+		run.StatusCode = "persistent_drift"
 		run.ConsecutiveRounds = max(previous.ConsecutiveRounds, 1) + 1
 	}
 	if run.StatusCode == "suspected_drift" && task.RecheckOf == "" {
@@ -432,23 +432,23 @@ func (w *Worker) attribute(ctx context.Context, clientRequestID string, accountI
 	}
 }
 
-func failure(code, reason string) publicapi.Run {
-	return publicapi.Run{StatusCode: "unavailable", Label: "本次未能检测", ReasonCode: code, Reason: reason}
+func failure(code string) publicapi.Run {
+	return publicapi.Run{StatusCode: "unavailable", ReasonCode: code}
 }
 
-func sampleFailure(status int, err error) (string, string) {
+func sampleFailure(status int, err error) string {
 	switch {
 	case status == http.StatusTooManyRequests:
-		return "rate_limited", "上游请求受到限流"
+		return "rate_limited"
 	case status >= http.StatusInternalServerError:
-		return "upstream_unavailable", "上游暂时不可用"
+		return "upstream_unavailable"
 	case status == http.StatusBadRequest || status == http.StatusNotFound:
-		return "model_or_protocol_unavailable", "该模型或协议当前不可用"
+		return "model_or_protocol_unavailable"
 	case errors.Is(err, context.DeadlineExceeded):
-		return "timeout", "检测请求超时"
+		return "timeout"
 	case errors.Is(err, context.Canceled):
-		return "interrupted", "检测已中断"
+		return "interrupted"
 	default:
-		return "sample_failed", "未收到完整的检测回答"
+		return "sample_failed"
 	}
 }

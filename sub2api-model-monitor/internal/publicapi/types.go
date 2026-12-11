@@ -38,7 +38,6 @@ type Target struct {
 	RequestedModel  string     `json:"requestedModel"`
 	ExpectedModels  []string   `json:"expectedModels"`
 	StatusCode      string     `json:"statusCode"`
-	Label           string     `json:"label"`
 	CandidateModel  string     `json:"candidateModel,omitempty"`
 	LastAttempt     *Run       `json:"lastAttempt"`
 	LastValidResult *Run       `json:"lastValidResult"`
@@ -49,7 +48,6 @@ type Target struct {
 type Run struct {
 	ConsecutiveRounds int        `json:"consecutiveRounds"`
 	ReasonCode        string     `json:"reasonCode,omitempty"`
-	Reason            string     `json:"reason,omitempty"`
 	ReferenceBuiltAt  string     `json:"referenceBuiltAt,omitempty"`
 	RunID             string     `json:"runId"`
 	AccountID         int64      `json:"accountId"`
@@ -57,7 +55,6 @@ type Run struct {
 	ExpectedModels    []string   `json:"expectedModels"`
 	CandidateModel    string     `json:"candidateModel,omitempty"`
 	StatusCode        string     `json:"statusCode"`
-	Label             string     `json:"label"`
 	StartedAt         time.Time  `json:"startedAt"`
 	FinishedAt        *time.Time `json:"finishedAt"`
 	SamplesUsed       int        `json:"samplesUsed"`

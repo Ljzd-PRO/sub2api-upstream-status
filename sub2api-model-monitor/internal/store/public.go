@@ -63,12 +63,12 @@ func (s *Store) Targets(ctx context.Context, filter publicapi.Filter) ([]publica
 			due := decodeTime(scheduledAt)
 			target.NextScheduledAt = &due
 		}
-		target.StatusCode, target.Label = "pending", "尚未检测"
+		target.StatusCode = "pending"
 		if latest := target.LastAttempt; latest != nil {
-			target.StatusCode, target.Label, target.CandidateModel = latest.StatusCode, latest.Label, latest.CandidateModel
+			target.StatusCode, target.CandidateModel = latest.StatusCode, latest.CandidateModel
 		}
 		if recent := target.LastValidResult; recent != nil {
-			target.StatusCode, target.Label, target.CandidateModel = recent.StatusCode, recent.Label, recent.CandidateModel
+			target.StatusCode, target.CandidateModel = recent.StatusCode, recent.CandidateModel
 			target.Stale = lastDue > encodeTime(recent.StartedAt) || (next != 0 && !decodeTime(next).After(now)) ||
 				(target.LastAttempt != nil && target.LastAttempt.RunID != recent.RunID)
 		}

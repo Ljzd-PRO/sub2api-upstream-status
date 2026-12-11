@@ -30,8 +30,8 @@ type api struct {
 }
 
 type account struct {
-	AccountID int64    `json:"accountId"`
-	Models    []Target `json:"models"`
+	AccountID int64            `json:"accountId"`
+	Models    []targetResponse `json:"models"`
 }
 
 type pageCursor struct {
@@ -76,6 +76,17 @@ func New(reader Reader, opts Options) http.Handler {
 				w.WriteHeader(http.StatusNoContent)
 				return
 			}
+		}
+		if _, pattern := mux.Handler(r); pattern == "" && strings.HasPrefix(r.URL.Path, "/public/v1/") {
+			probe := r.WithContext(r.Context())
+			probe.Method = http.MethodGet
+			if _, getPattern := mux.Handler(probe); getPattern != "" {
+				w.Header().Set("Allow", "GET, HEAD, OPTIONS")
+				writeError(w, http.StatusMethodNotAllowed, "method_not_allowed")
+			} else {
+				writeError(w, http.StatusNotFound, "not_found")
+			}
+			return
 		}
 		mux.ServeHTTP(w, r)
 	})
@@ -148,7 +159,7 @@ func group(targets []Target) []account {
 		if len(result) == 0 || result[len(result)-1].AccountID != t.AccountID {
 			result = append(result, account{AccountID: t.AccountID})
 		}
-		result[len(result)-1].Models = append(result[len(result)-1].Models, t)
+		result[len(result)-1].Models = append(result[len(result)-1].Models, publishTarget(t))
 	}
 	return result
 }
@@ -252,10 +263,11 @@ func (a *api) history(w http.ResponseWriter, r *http.Request) {
 		encoded := base64.RawURLEncoding.EncodeToString(raw)
 		next = &encoded
 	}
-	if runs == nil {
-		runs = []Run{}
+	published := make([]runResponse, 0, len(runs))
+	for _, run := range runs {
+		published = append(published, publishRun(run))
 	}
-	a.respond(w, r, "runs", runs, map[string]any{"nextCursor": next})
+	a.respond(w, r, "runs", published, map[string]any{"nextCursor": next})
 }
 
 func sameTime(a, b *time.Time) bool {
@@ -280,7 +292,7 @@ func (a *api) run(w http.ResponseWriter, r *http.Request) {
 		readError(w, err)
 		return
 	}
-	a.respond(w, r, "run", run, nil)
+	a.respond(w, r, "run", publishRun(run), nil)
 }
 
 func (a *api) respond(w http.ResponseWriter, r *http.Request, key string, data any, extra map[string]any) {
@@ -322,5 +334,9 @@ func writeError(w http.ResponseWriter, status int, code string) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": code})
+	entry := httpErrors[code]
+	_ = json.NewEncoder(w).Encode(struct {
+		Code    int    `json:"code"`
+		Message string `json:"message"`
+	}{entry.code, entry.message})
 }

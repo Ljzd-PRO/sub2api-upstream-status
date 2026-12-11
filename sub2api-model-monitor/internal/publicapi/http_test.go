@@ -75,7 +75,7 @@ func sampleHandler() (*memoryReader, http.Handler) {
 		targets: []Target{
 			{AccountID: 7, RequestedModel: "B", StatusCode: "pending"},
 			{AccountID: 3, RequestedModel: "A", PublicAlias: "Primary"},
-			{AccountID: 7, RequestedModel: "A", Stale: true, LastAttempt: &Run{StatusCode: "error"}, LastValidResult: &Run{StatusCode: "matched"}},
+			{AccountID: 7, RequestedModel: "A", Stale: true, LastAttempt: &Run{StatusCode: "unavailable", ReasonCode: "timeout"}, LastValidResult: &Run{StatusCode: "consistent"}},
 		},
 		runs: []Run{
 			{AccountID: 7, RunID: "b", StartedAt: at, RequestedModel: "A"},
@@ -100,8 +100,11 @@ func TestBrowseAndRevalidate(t *testing.T) {
 		t.Fatalf("unexpected accounts: %s", w.Body.String())
 	}
 	model := response.Accounts[1].Models[0]
-	if model.RequestedModel != "A" || !model.Stale || model.LastValidResult.StatusCode != "matched" || model.LastAttempt.StatusCode != "error" {
+	if model.RequestedModel != "A" || !model.Stale || model.LastValidResult.StatusCode != 200 || model.LastAttempt.StatusCode != 250 || model.LastAttempt.ReasonCode != 1015 {
 		t.Fatalf("summary lost measurements: %+v", model)
+	}
+	if model.LastAttempt.Message != "Detection request timed out" || strings.Contains(w.Body.String(), `"label"`) || strings.Contains(w.Body.String(), `"reason"`) {
+		t.Fatalf("unexpected public wording: %s", w.Body.String())
 	}
 	if w.Header().Get("Access-Control-Allow-Origin") != "https://status.example" {
 		t.Fatal("expected allowed origin")
@@ -111,11 +114,11 @@ func TestBrowseAndRevalidate(t *testing.T) {
 	if tag == "" || w.Code != 304 || w.Body.Len() != 0 || w.Header().Get("Access-Control-Allow-Origin") != "" {
 		t.Fatalf("conditional request: %#v", w)
 	}
-	s.targets[0].StatusCode = "new"
+	s.targets[0].StatusCode = "suspected_drift"
 	if w = request(h, "GET", "/public/v1/accounts", map[string]string{"If-None-Match": tag}); w.Code != 200 || w.Header().Get("ETag") == tag {
 		t.Fatal("changed projection must revalidate")
 	}
-	if w = request(h, "GET", "/public/v1/accounts?accountId=7&model=B", nil); !strings.Contains(w.Body.String(), "\"new\"") || strings.Contains(w.Body.String(), "\"stale\":true") {
+	if w = request(h, "GET", "/public/v1/accounts?accountId=7&model=B", nil); !strings.Contains(w.Body.String(), "\"statusCode\":210") || strings.Contains(w.Body.String(), "\"stale\":true") {
 		t.Fatal(w.Body.String())
 	}
 }
@@ -124,7 +127,7 @@ func TestHistoryCursorWithTiedTimestamps(t *testing.T) {
 	s, h := sampleHandler()
 	path := "/public/v1/accounts/7/history?model=A&limit=1&from=2026-12-10T07:00:00Z"
 	type page struct {
-		Runs       []Run
+		Runs       []runResponse
 		NextCursor *string
 	}
 	var first, second page
@@ -163,6 +166,15 @@ func TestHiddenReadOnlyAndSanitizedErrors(t *testing.T) {
 		{"GET", "/healthz", 200}, {"GET", "/readyz", 503},
 	} {
 		w := request(h, c.method, c.path, nil)
+		if c.want >= 400 {
+			var response struct {
+				Code    int
+				Message string
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || response.Code/100 != c.want || response.Message == "" {
+				t.Errorf("%s %s invalid error contract: %s", c.method, c.path, w.Body.String())
+			}
+		}
 		if w.Code != c.want || strings.Contains(w.Body.String(), "private-db-password") {
 			t.Errorf("%s %s: %d %s", c.method, c.path, w.Code, w.Body.String())
 		}

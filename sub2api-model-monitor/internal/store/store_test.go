@@ -40,7 +40,7 @@ func TestRestartPreservesEvidenceAndBudget(t *testing.T) {
 	}
 	finished := now.Add(time.Second)
 	recheck := finished.Add(time.Minute)
-	run := publicapi.Run{StatusCode: "suspected_drift", Label: "疑似偏移", CandidateModel: "model-b",
+	run := publicapi.Run{StatusCode: "suspected_drift", CandidateModel: "model-b",
 		ReferenceVersion: "version-1", FinishedAt: &finished, SamplesUsed: 3, ConsecutiveRounds: 1}
 	if err := repo.Finish(ctx, first.ID, run, true, []byte(`{"internal":"sample"}`), &recheck); err != nil {
 		t.Fatal(err)
@@ -217,7 +217,7 @@ func TestAccountDispatchGapSurvivesReopen(t *testing.T) {
 		t.Fatalf("same-account model during gap: %+v, %v", same, err)
 	}
 	sameFinished := start.Add(2 * time.Second)
-	if err := repo.Finish(ctx, same.ID, publicapi.Run{StatusCode: "skipped", FinishedAt: &sameFinished}, false, nil, nil); err != nil {
+	if err := repo.Finish(ctx, same.ID, publicapi.Run{StatusCode: "unavailable", FinishedAt: &sameFinished}, false, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	gap := policy.accountGap(first.ID)
