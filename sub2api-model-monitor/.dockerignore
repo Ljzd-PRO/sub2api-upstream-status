@@ -1,0 +1,12 @@
+.git
+.env
+.env.*
+runtime/
+data/
+bin/
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.tar
+*.tar.gz

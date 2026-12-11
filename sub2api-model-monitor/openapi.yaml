@@ -1,0 +1,203 @@
+openapi: 3.0.3
+info:
+  title: Sub2API Model Monitor
+  version: 1.0.0
+  description: >
+    Public read-only snapshots of scheduled model observations. Join to the
+    upstream status panel by instanceId and numeric accountId, then select
+    requestedModel. Reading a resource never schedules a model request.
+paths:
+  /public/v1/accounts:
+    get:
+      operationId: listAccounts
+      summary: List published account-model targets grouped by account
+      parameters:
+        - {name: accountId, in: query, schema: {type: integer, format: int64, minimum: 1}}
+        - {$ref: '#/components/parameters/Model'}
+      responses:
+        '200':
+          description: Published targets ordered by account ID and model, including targets awaiting their first run
+          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Envelope'}
+                  - type: object
+                    required: [accounts]
+                    properties:
+                      accounts: {type: array, items: {$ref: '#/components/schemas/Account'}}
+        '304': {$ref: '#/components/responses/Unchanged'}
+        '400': {$ref: '#/components/responses/BadFilter'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /public/v1/accounts/{accountId}:
+    parameters: [{$ref: '#/components/parameters/AccountID'}]
+    get:
+      operationId: getAccount
+      summary: Get all published models for an account
+      responses:
+        '200':
+          description: Account and current model summaries
+          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Envelope'}
+                  - type: object
+                    required: [account]
+                    properties: {account: {$ref: '#/components/schemas/Account'}}
+        '304': {$ref: '#/components/responses/Unchanged'}
+        '400': {$ref: '#/components/responses/BadFilter'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /public/v1/accounts/{accountId}/history:
+    parameters: [{$ref: '#/components/parameters/AccountID'}]
+    get:
+      operationId: getAccountHistory
+      summary: Read published run history in descending (startedAt, runId) order
+      parameters:
+        - {$ref: '#/components/parameters/Model'}
+        - {name: from, in: query, description: Inclusive start time (RFC 3339), schema: {type: string, format: date-time}}
+        - {name: to, in: query, description: Exclusive end time (RFC 3339), schema: {type: string, format: date-time}}
+        - {name: cursor, in: query, description: Opaque nextCursor from the previous page for the same account/model/time filters, schema: {type: string}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        '200':
+          description: Page of attempts, with nextCursor null on the last page
+          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Envelope'}
+                  - type: object
+                    required: [runs, nextCursor]
+                    properties:
+                      runs: {type: array, items: {$ref: '#/components/schemas/Run'}}
+                      nextCursor: {type: string, nullable: true}
+        '304': {$ref: '#/components/responses/Unchanged'}
+        '400': {$ref: '#/components/responses/BadFilter'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /public/v1/runs/{runId}:
+    parameters:
+      - {name: runId, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: getRun
+      summary: Read one published attempt
+      responses:
+        '200':
+          description: Run observation
+          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Envelope'}
+                  - type: object
+                    required: [run]
+                    properties: {run: {$ref: '#/components/schemas/Run'}}
+        '304': {$ref: '#/components/responses/Unchanged'}
+        '400': {$ref: '#/components/responses/BadFilter'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /healthz:
+    get:
+      operationId: health
+      summary: Process liveness
+      responses:
+        '200': {$ref: '#/components/responses/Healthy'}
+  /readyz:
+    get:
+      operationId: ready
+      summary: Service readiness
+      responses:
+        '200': {$ref: '#/components/responses/Healthy'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+components:
+  headers:
+    ETag:
+      description: Weak validator covering the published data. Pass as If-None-Match when polling.
+      schema: {type: string}
+  parameters:
+    AccountID: {name: accountId, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+    Model: {name: model, in: query, description: Exact requested model identifier, schema: {type: string}}
+  schemas:
+    Envelope:
+      type: object
+      required: [instanceId, generatedAt]
+      properties:
+        instanceId: {type: string}
+        generatedAt: {type: string, format: date-time, description: UTC time this snapshot was serialized}
+    Account:
+      type: object
+      required: [accountId, models]
+      properties:
+        accountId: {type: integer, format: int64}
+        models: {type: array, items: {$ref: '#/components/schemas/Target'}}
+    Target:
+      type: object
+      required: [accountId, requestedModel, expectedModels, statusCode, label, lastAttempt, lastValidResult, nextScheduledAt, stale]
+      properties:
+        accountId: {type: integer, format: int64}
+        alias: {type: string, description: Operator-configured public alias}
+        requestedModel: {type: string}
+        expectedModels: {type: array, items: {type: string}}
+        statusCode: {type: string}
+        label: {type: string}
+        candidateModel: {type: string}
+        lastAttempt:
+          oneOf:
+            - {$ref: '#/components/schemas/Run'}
+            - {type: object, nullable: true, enum: [null]}
+        lastValidResult:
+          description: Latest conclusive observation subject to the configured freshness window
+          oneOf:
+            - {$ref: '#/components/schemas/Run'}
+            - {type: object, nullable: true, enum: [null]}
+        nextScheduledAt: {type: string, format: date-time, nullable: true}
+        stale: {type: boolean}
+    Run:
+      type: object
+      required: [runId, accountId, requestedModel, expectedModels, statusCode, label, startedAt, finishedAt, samplesUsed, consecutiveRounds]
+      properties:
+        runId: {type: string}
+        accountId: {type: integer, format: int64}
+        requestedModel: {type: string}
+        expectedModels: {type: array, items: {type: string}}
+        candidateModel: {type: string}
+        statusCode: {type: string}
+        label: {type: string}
+        startedAt: {type: string, format: date-time}
+        finishedAt: {type: string, format: date-time, nullable: true}
+        samplesUsed: {type: integer, minimum: 0}
+        consecutiveRounds: {type: integer, minimum: 0}
+        reasonCode: {type: string}
+        reason: {type: string, description: Public operator-readable explanation from the monitor}
+        referenceBuiltAt: {type: string, description: Reference dataset build timestamp when reported}
+        sdkVersion: {type: string}
+        referenceVersion: {type: string}
+        recheckOf: {type: string}
+        probability: {type: number, minimum: 0, maximum: 1, description: Calibrated classification probability when available}
+    Error:
+      type: object
+      required: [error]
+      properties: {error: {type: string}}
+  responses:
+    Healthy:
+      description: Healthy
+      content:
+        application/json:
+          schema: {type: object, required: [status], properties: {status: {type: string, enum: [ok]}}}
+    Unchanged:
+      description: Published data matches If-None-Match
+    BadFilter:
+      description: Invalid parameter
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    NotFound:
+      description: No published record matches
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    Unavailable:
+      description: Service temporarily unavailable
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}

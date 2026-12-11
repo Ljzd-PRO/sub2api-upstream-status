@@ -1,0 +1,9 @@
+/runtime/
+/data/
+/bin/
+/.env
+/.env.*
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*

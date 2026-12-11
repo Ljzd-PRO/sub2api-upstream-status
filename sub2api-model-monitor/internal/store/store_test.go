@@ -1,0 +1,170 @@
+package store
+
+import (
+	"errors"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/Ljzd-PRO/sub2api-model-monitor/internal/publicapi"
+	"github.com/Ljzd-PRO/sub2api-model-monitor/internal/sub2api"
+)
+
+func TestRestartPreservesEvidenceAndBudget(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "monitor.sqlite")
+	repo, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	target := Target{Key: "account-10/model-a", AccountID: 10, RequestedModel: "model-a",
+		ExpectedModels: []string{"model-a"}, Published: true, PublicAlias: "sample", NextAt: now, NextBase: now}
+	if err := repo.SyncTargets(ctx, []Target{target}); err != nil {
+		t.Fatal(err)
+	}
+	next := now.Add(time.Hour)
+	if err := repo.Schedule(ctx, target.Key, now, next, next, 0); err != nil {
+		t.Fatal(err)
+	}
+	first, err := repo.Due(ctx, now)
+	if err != nil || first == nil {
+		t.Fatalf("claim: %+v %v", first, err)
+	}
+	day := now.Format(time.DateOnly)
+	for range 2 {
+		ok, err := repo.ReserveRound(ctx, first.ID, day, 3)
+		if err != nil || !ok {
+			t.Fatalf("reserve round: %v %v", ok, err)
+		}
+	}
+	finished := now.Add(time.Second)
+	recheck := finished.Add(time.Minute)
+	run := publicapi.Run{StatusCode: "suspected_drift", Label: "疑似偏移", CandidateModel: "model-b",
+		ReferenceVersion: "version-1", FinishedAt: &finished, SamplesUsed: 3, ConsecutiveRounds: 1}
+	if err := repo.Finish(ctx, first.ID, run, true, []byte(`{"internal":"sample"}`), &recheck); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Finish(ctx, first.ID, publicapi.Run{}, false, nil, nil); err != nil {
+		t.Fatalf("idempotent finish: %v", err)
+	}
+	again, err := repo.Due(ctx, recheck)
+	if err != nil || again == nil || again.RecheckOf != first.ID {
+		t.Fatalf("recheck: %+v %v", again, err)
+	}
+	if ok, err := repo.ReserveRound(ctx, again.ID, day, 3); err != nil || ok {
+		t.Fatalf("budget overrun: %v %v", ok, err)
+	}
+	if err := repo.Save(ctx, sub2api.Operation{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	repo, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+	if op, err := repo.Load(ctx); err != nil || op == nil {
+		t.Fatalf("routing journal lost: %+v %v", op, err)
+	}
+	if err := repo.Interrupt(ctx, recheck.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if drained, err := repo.Drained(ctx); err != nil || drained {
+		t.Fatalf("outstanding routing journal was ignored: %v %v", drained, err)
+	}
+	if err := repo.Clear(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if drained, err := repo.Drained(ctx); err != nil || !drained {
+		t.Fatalf("expected drained: %v %v", drained, err)
+	}
+	targets, err := repo.Targets(ctx, publicapi.Filter{AccountID: target.AccountID})
+	if err != nil || len(targets) != 1 {
+		t.Fatalf("targets: %+v %v", targets, err)
+	}
+	result := targets[0]
+	if result.LastAttempt == nil || result.LastAttempt.StatusCode != "interrupted" ||
+		result.LastValidResult == nil || result.LastValidResult.RunID != first.ID ||
+		result.CandidateModel != "model-b" || result.PublicAlias != "sample" {
+		t.Fatalf("unexpected public summary: %+v", result)
+	}
+	history, err := repo.Runs(ctx, publicapi.Filter{AccountID: target.AccountID})
+	if err != nil || len(history) != 2 || history[0].RunID != again.ID {
+		t.Fatalf("unexpected history: %+v %v", history, err)
+	}
+	page, err := repo.Runs(ctx, publicapi.Filter{AccountID: target.AccountID, Before: &publicapi.Position{
+		StartedAt: history[0].StartedAt, RunID: history[0].RunID,
+	}})
+	if err != nil || len(page) != 1 || page[0].RunID != first.ID {
+		t.Fatalf("unexpected second page: %+v %v", page, err)
+	}
+
+	if err := repo.ConstrainPublication(ctx, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Run(ctx, first.ID); !errors.Is(err, publicapi.ErrNotFound) {
+		t.Fatalf("revoked run remained public: %v", err)
+	}
+	if _, err := repo.Runs(ctx, publicapi.Filter{AccountID: target.AccountID}); !errors.Is(err, publicapi.ErrNotFound) {
+		t.Fatalf("revoked account remained public: %v", err)
+	}
+}
+
+func TestSchedulesCoalesceAndBackupRestoresPaused(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	repo, err := Open(filepath.Join(dir, "source.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+	now := time.Now().UTC().Truncate(time.Second)
+	target := Target{Key: "target", AccountID: 1, RequestedModel: "a", NextAt: now, NextBase: now}
+	if err := repo.SyncTargets(ctx, []Target{target}); err != nil {
+		t.Fatal(err)
+	}
+	next := now.Add(time.Hour)
+	later := next.Add(time.Hour)
+	if err := repo.Schedule(ctx, target.Key, now, next, next, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Schedule(ctx, target.Key, next, later, later, 0); err != nil {
+		t.Fatal(err)
+	}
+	active, err := repo.ActiveTargets(ctx)
+	if err != nil || len(active) != 1 || active[0].Missed != 1 || !active[0].NextAt.Equal(later) {
+		t.Fatalf("unexpected target state: %+v %v", active, err)
+	}
+	backup := filepath.Join(dir, "copy.sqlite")
+	if err := repo.Backup(ctx, backup); err != nil {
+		t.Fatal(err)
+	}
+	restored := filepath.Join(dir, "restored.sqlite")
+	if err := Restore(ctx, backup, restored); err != nil {
+		t.Fatal(err)
+	}
+	if err := Restore(ctx, backup, restored); err == nil {
+		t.Fatal("restore overwrote existing data")
+	}
+	copyRepo, err := Open(restored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer copyRepo.Close()
+	if paused, err := copyRepo.Paused(ctx); err != nil || !paused {
+		t.Fatalf("expected restored store paused: %v %v", paused, err)
+	}
+	if task, err := copyRepo.Due(ctx, next); err != nil || task != nil {
+		t.Fatalf("claim succeeded while paused: %+v %v", task, err)
+	}
+	if err := copyRepo.SetPaused(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if task, err := copyRepo.Due(ctx, next); err != nil || task == nil || !task.DueAt.Equal(next) {
+		t.Fatalf("latest queued occurrence was not recovered: %+v %v", task, err)
+	}
+}

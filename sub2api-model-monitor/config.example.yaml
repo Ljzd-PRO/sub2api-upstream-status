@@ -1,0 +1,59 @@
+instanceId: sg1
+timezone: Asia/Shanghai
+dailyRequestLimit: 60
+recheckMin: 5m
+recheckMax: 15m
+
+sub2api:
+  baseUrl: https://sub2api.example.com
+  adminKeyEnv: SUB2API_ADMIN_KEY
+  probeGroupId: 123
+  probeApiKeyId: 456
+  probeApiKeyEnv: SUB2API_PROBE_KEY
+  routeSettle: 2s
+
+storage:
+  path: /data/monitor.sqlite
+  privateRetention: 720h
+
+reference:
+  source: https://lm.ikale.io/data/
+  cache: /data/reference
+  refreshInterval: 24h
+  # To use a local reference bundle, mount its directory and set directory.
+  # directory: /data/reference-offline
+  # digest: "<verified SHA-256 digest>"
+
+public:
+  listen: ":8090"
+  # Add accounts explicitly when their results are ready to publish.
+  accountIds: []
+  allowedOrigins: []
+  aliases: {}
+  hideModels: []
+
+jobs:
+  - name: codex-astra
+    accounts:
+      ids: [1, 5]
+    models:
+      - requestedModel: gpt-6.2-astra
+        expectedModels: [gpt-6.2-astra]
+        protocol: responses
+        stream: true
+        timeout: 120s
+    schedule:
+      interval: 6h
+      jitter: 30m
+  - name: nightly-sol
+    accounts:
+      platforms: [openai]
+      types: [oauth]
+      excludeIds: [1]
+    models:
+      - requestedModel: gpt-6.2-sol
+        expectedModels: [gpt-6.2-sol]
+        protocol: responses
+    schedule:
+      cron: "0 3 * * *"
+      jitter: 20m
