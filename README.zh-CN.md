@@ -64,6 +64,14 @@ ScriptWidget 小组件包位于 [`scriptwidget/sub2api-upstream-status`](scriptw
 
 admin key 只在 Next.js 服务端路由中读取，不会返回给浏览器。
 
+## 模型指纹检测卡片
+
+将 `MODEL_MONITOR_BASE_URL` 设为面板服务端能访问的检测服务基础地址。同机且使用宿主网络时可填 `http://127.0.0.1:8090`。面板无需密钥即可读取 `GET /public/v1/accounts`，按账号 ID 将观测结果关联到已展示的账号。可将 `MODEL_MONITOR_INSTANCE_ID` 设置为检测服务的 `instanceId`，校验数据来源。
+
+在面板环境中设置 `MODEL_MONITOR_MODEL_NAMES='{"gpt-6.2-sol":"GPT-6.2 Sol"}'` 即可配置显示名，未映射的模型显示原始 ID。每个测试模型独占一行，有明确的请求思考等级时一并展示。账号闲置而跳过一轮时，卡片可同时展示最近一次取得的指纹及本轮跳过的时间。
+
+三模型演示账号提供[桌面效果图](docs/images/model-fingerprint-preview.png)和[手机效果图](docs/images/model-fingerprint-preview-mobile.png)。
+
 ## 提前重置预测
 
 面板服务端只读取 [Codex Reset 预测接口](https://codex-reset.com/api/forecast)。组件显示网站发布的未来 24/48 小时概率、上次已确认的全局重置时间，并提供直达[预测网站](https://codex-reset.com/)的入口。过期或无效数据不参与推荐用量计算；后续请求失败时保留上次有效结果并标为过期。旧配置 `CODEX_RESET_FORECAST_SOURCES` 将被忽略。

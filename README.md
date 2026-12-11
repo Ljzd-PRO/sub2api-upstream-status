@@ -66,6 +66,14 @@ Create `.env` from `.env.example`.
 
 The admin key is only read by the Next.js server route. It is not returned to the browser.
 
+## Model fingerprint card
+
+Set `MODEL_MONITOR_BASE_URL` to the independent monitor's base URL as seen by the panel server. With host networking on the same machine this can be `http://127.0.0.1:8090`. The panel reads `GET /public/v1/accounts` without credentials and joins the results to visible accounts by numeric ID. Set `MODEL_MONITOR_INSTANCE_ID` to the monitor's `instanceId` to check that both services refer to the same Sub2API instance.
+
+Set `MODEL_MONITOR_MODEL_NAMES='{"gpt-6.2-sol":"GPT-6.2 Sol"}'` in the panel environment to label model IDs. Unmapped IDs appear verbatim. The card shows one row per tested model and the requested reasoning effort when available. The latest attempt and the last scored observation can have different timestamps, for example when an idle account skips its next test.
+
+See the [desktop](docs/images/model-fingerprint-preview.png) and [mobile](docs/images/model-fingerprint-preview-mobile.png) screenshots of a three-model demo account.
+
 ## Early-reset Forecast
 
 The server reads only the public [Codex Reset forecast API](https://codex-reset.com/api/forecast). The panel shows its published 24-hour and 48-hour probabilities, the last verified global reset time, and a shortcut to the [forecast site](https://codex-reset.com/). Stale or invalid data is excluded from usage recommendations; the last successful forecast remains visible as stale if a later request fails. The former `CODEX_RESET_FORECAST_SOURCES` setting is ignored.

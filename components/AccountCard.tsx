@@ -12,6 +12,7 @@ import {
   TimerReset
 } from "lucide-react";
 
+import { ModelFingerprintCard } from "@/components/ModelFingerprintCard";
 import { WindowMeter } from "@/components/WindowMeter";
 import { formatDateTime, formatPercent, platformLabel } from "@/lib/format";
 import type { AppLocale, TFunction } from "@/lib/i18n";
@@ -84,6 +85,10 @@ export function AccountCard({
           timeZone={timeZone}
           t={t}
         />
+      ) : null}
+
+      {account.fingerprint ? (
+        <ModelFingerprintCard data={account.fingerprint} locale={locale} timeZone={timeZone} t={t} />
       ) : null}
 
       {account.permanentCredits.supported ? (
