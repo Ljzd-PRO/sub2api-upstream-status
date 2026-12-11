@@ -17,6 +17,7 @@ const config: ServerConfig = {
   requestTimeoutMs: 15000,
   panelTitle: "status",
   visibleUsageWindows: ["5h", "7d"],
+  platformOrder: [],
   announcementsEnabled: true
 };
 
