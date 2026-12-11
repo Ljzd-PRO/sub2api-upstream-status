@@ -52,6 +52,7 @@ Create `.env` from `.env.example`.
 - `SUB2API_PLATFORM_ORDER`: optional comma or space separated platform priority within the same availability tier (for example `openai` or `openai,kimi`; unlisted platforms follow without extra fixed ordering; `PLATFORM_ORDER` is also accepted)
 - `MASK_ACCOUNT_NAMES`: set to `true` to mask account names in the public API and UI
 - `DISPLAY_USAGE_WINDOWS`: visible usage windows, `5h`, `7d`, or `5h,7d` (default)
+- Set `DISPLAY_PERMANENT_CREDITS=false` to hide the permanent credits card. The default is `true`.
 - `ENABLE_ANNOUNCEMENTS`: show the latest active sub2api announcement, default `true`
 - `REFRESH_INTERVAL_SECONDS`: browser polling interval, default `60`
 - `OPENAI_STATUS_REFRESH_INTERVAL_SECONDS`: OpenAI Status polling and server cache interval, default `10`

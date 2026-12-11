@@ -263,6 +263,7 @@ export interface PanelPayload {
   refreshIntervalSeconds: number;
   title: string;
   visibleUsageWindows: UsageWindowKey[];
+  displayPermanentCredits?: boolean;
   platformOrder?: string[];
   summary: PanelSummary;
   accounts: PanelAccountStatus[];

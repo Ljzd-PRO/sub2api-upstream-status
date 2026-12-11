@@ -50,6 +50,7 @@ ScriptWidget 小组件包位于 [`scriptwidget/sub2api-upstream-status`](scriptw
 - `SUB2API_PLATFORM_ORDER`：可选，同一可用性层级内的上游平台优先顺序，支持逗号或空格分隔（如 `openai` 或 `openai,kimi`，未列出的平台跟在后面且彼此不额外固定顺序；同时兼容 `PLATFORM_ORDER`）
 - `MASK_ACCOUNT_NAMES`：设为 `true` 时，在公开 API 和前端 UI 中模糊账号名
 - `DISPLAY_USAGE_WINDOWS`：显示的用量窗口，可设为 `5h`、`7d` 或默认的 `5h,7d`
+- 设置 `DISPLAY_PERMANENT_CREDITS=false` 可隐藏永久点数卡片。默认值为 `true`。
 - `ENABLE_ANNOUNCEMENTS`：是否显示 sub2api 最新的有效公告，默认 `true`
 - `REFRESH_INTERVAL_SECONDS`：浏览器轮询刷新间隔，默认 `60`
 - `OPENAI_STATUS_REFRESH_INTERVAL_SECONDS`：OpenAI 状态轮询及服务端缓存间隔，默认 `10`

@@ -30,6 +30,7 @@ interface AccountCardProps {
   timeZone: string;
   t: TFunction;
   visibleUsageWindows: UsageWindowKey[];
+  displayPermanentCredits?: boolean;
   resetForecast: CodexResetForecastPayload | null;
 }
 
@@ -39,6 +40,7 @@ export function AccountCard({
   timeZone,
   t,
   visibleUsageWindows,
+  displayPermanentCredits = true,
   resetForecast
 }: AccountCardProps) {
   const HealthIcon = healthIcon(account.health);
@@ -87,7 +89,7 @@ export function AccountCard({
         />
       ) : null}
 
-      {account.permanentCredits.supported ? (
+      {displayPermanentCredits && account.permanentCredits.supported ? (
         <section
           className="permanent-credits"
           data-state={

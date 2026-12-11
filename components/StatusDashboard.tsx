@@ -727,6 +727,7 @@ export function StatusDashboard() {
             <AccountCard
               key={account.id}
               account={account}
+              displayPermanentCredits={data?.displayPermanentCredits}
               locale={locale}
               timeZone={timeZone}
               t={t}

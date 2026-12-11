@@ -16,6 +16,7 @@ export interface ServerConfig {
   requestTimeoutMs: number;
   panelTitle: string;
   visibleUsageWindows: UsageWindowKey[];
+  displayPermanentCredits: boolean;
   platformOrder: string[];
   announcementsEnabled: boolean;
 }
@@ -160,6 +161,7 @@ export function getServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCon
     ),
     panelTitle: env.NEXT_PUBLIC_PANEL_TITLE?.trim() || DEFAULT_TITLE,
     visibleUsageWindows: parseUsageWindows(env.DISPLAY_USAGE_WINDOWS),
+    displayPermanentCredits: parseBooleanFlag(env.DISPLAY_PERMANENT_CREDITS, true),
     platformOrder: parsePlatformOrder(env.SUB2API_PLATFORM_ORDER?.trim() ? env.SUB2API_PLATFORM_ORDER : env.PLATFORM_ORDER),
     announcementsEnabled: parseBooleanFlag(env.ENABLE_ANNOUNCEMENTS, true)
   };

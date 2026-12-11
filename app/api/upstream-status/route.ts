@@ -64,6 +64,7 @@ export async function GET() {
       refreshIntervalSeconds: config.refreshIntervalSeconds,
       title: config.panelTitle,
       visibleUsageWindows: config.visibleUsageWindows,
+      displayPermanentCredits: config.displayPermanentCredits,
       platformOrder: config.platformOrder,
       summary: buildSummary(accounts),
       accounts

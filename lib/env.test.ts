@@ -49,6 +49,19 @@ describe("getServerConfig", () => {
     expect(config.visibleUsageWindows).toEqual(["7d"]);
   });
 
+  it("shows permanent credits by default and accepts a deployment opt-out", () => {
+    const baseEnv: NodeJS.ProcessEnv = {
+      NODE_ENV: "test",
+      SUB2API_BASE_URL: "https://sub2api.example",
+      SUB2API_ADMIN_API_KEY: "secret",
+      SUB2API_ACCOUNT_IDS: "1"
+    };
+
+    expect(getServerConfig(baseEnv).displayPermanentCredits).toBe(true);
+    expect(getServerConfig({ ...baseEnv, DISPLAY_PERMANENT_CREDITS: "false" }).displayPermanentCredits).toBe(false);
+    expect(getServerConfig({ ...baseEnv, DISPLAY_PERMANENT_CREDITS: "true" }).displayPermanentCredits).toBe(true);
+  });
+
   it("enables announcements by default and supports disabling them", () => {
     const baseEnv: NodeJS.ProcessEnv = {
       NODE_ENV: "test",
