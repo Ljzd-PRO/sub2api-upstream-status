@@ -4,9 +4,7 @@ import { CalendarClock, ChevronDown, Network, Server, Unplug } from "lucide-reac
 
 import { formatDateTime } from "@/lib/format";
 import type { AppLocale, TFunction } from "@/lib/i18n";
-import type { RouteNodeCondition, RouteStatusNode, RouteStatusPayload } from "@/lib/types";
-
-const nodeConditions: RouteNodeCondition[] = ["up", "throttled", "collection_offline", "down", "unknown"];
+import type { RouteStatusNode, RouteStatusPayload } from "@/lib/types";
 
 interface RouteStatusBannerProps {
   data: RouteStatusPayload | null;
@@ -22,6 +20,11 @@ export function RouteStatusBanner({ data, locale, timeZone, t }: RouteStatusBann
   const countries = new Map(snapshot?.nodes.map((node) => [node.id, node.countryCode] as const));
   const unavailable = !snapshot || (snapshot.nodes.length === 0 && snapshot.domains.length === 0);
   const WarningIcon = unavailable ? Unplug : Network;
+  const domains = snapshot?.domains ?? [];
+  const published = !data.stale && domains.length > 0 &&
+    domains.every((domain) => !domain.stale && domain.routing !== "unknown")
+    ? new Set(domains.flatMap((domain) => domain.nodeIds))
+    : null;
 
   return (
     <details
@@ -37,7 +40,7 @@ export function RouteStatusBanner({ data, locale, timeZone, t }: RouteStatusBann
         {unavailable ? (
           <span className="route-status__summary">{t("route.unavailable")}</span>
         ) : (
-          <RouteSummary nodes={snapshot.nodes} locale={locale} t={t} />
+          <RouteSummary nodes={snapshot.nodes} published={published?.size} locale={locale} t={t} />
         )}
         <span className="route-status__summary-end">
           {data.stale ? <strong className="route-status__stale">{t("route.stale")}</strong> : null}
@@ -50,7 +53,7 @@ export function RouteStatusBanner({ data, locale, timeZone, t }: RouteStatusBann
       {snapshot && snapshot.nodes.length > 0 ? (
         <div className="route-status__nodes">
           {snapshot.nodes.map((node) => (
-            <RouteNode key={node.id} node={node} locale={locale} timeZone={timeZone} t={t} />
+            <RouteNode key={node.id} node={node} published={published?.has(node.id)} locale={locale} timeZone={timeZone} t={t} />
           ))}
         </div>
       ) : null}
@@ -76,8 +79,8 @@ export function RouteStatusBanner({ data, locale, timeZone, t }: RouteStatusBann
                 <li key={domain.name} className="route-domain">
                   <strong>{domain.name}</strong>
                   <strong>{routingText}{showOrigin ? ` → ${origin}` : null}</strong>
-                  {domain.stale && routing !== "unknown" ? (
-                    <span className="route-domain__stale">{t("route.dnsUnconfirmed")}</span>
+                  {domain.status ? (
+                    <span className="route-domain__stale">{t(`route.dnsStatus.${domain.status}`)}</span>
                   ) : null}
                   {domain.withdrawn?.map(({ nodeId, status }) => (
                     <span className="route-domain__withdrawal" data-tone={status} key={nodeId}>
@@ -96,14 +99,17 @@ export function RouteStatusBanner({ data, locale, timeZone, t }: RouteStatusBann
   );
 }
 
-function RouteSummary({ nodes, locale, t }: { nodes: RouteStatusNode[]; locale: AppLocale; t: TFunction }) {
-  const counts = { up: 0, throttled: 0, collection_offline: 0, down: 0, unknown: 0 };
+function RouteSummary({ nodes, published, locale, t }: {
+  nodes: RouteStatusNode[];
+  published: number | undefined;
+  locale: AppLocale;
+  t: TFunction;
+}) {
   let covered = 0;
   let usedGb = 0;
   let quotaGb = 0;
   let meteringStale = false;
   for (const node of nodes) {
-    counts[node.condition] += 1;
     if (node.usedGb === null || node.quotaGb === null) continue;
     covered += 1;
     usedGb += node.usedGb;
@@ -115,11 +121,11 @@ function RouteSummary({ nodes, locale, t }: { nodes: RouteStatusNode[]; locale: 
   return (
     <span className="route-status__summary">
       <strong>{number.format(nodes.length)} {t(nodes.length === 1 ? "route.summaryNode" : "route.summaryNodes")}</strong>
-      {nodeConditions.filter((condition) => counts[condition] > 0).map((condition) => (
-        <span className="route-status__summary-count" data-tone={condition} key={condition}>
-          {t(`route.node.${condition}`)} {number.format(counts[condition])}
+      {published === undefined ? null : (
+        <span className="route-status__summary-count" data-tone="up">
+          {t("route.dnsPublished")} {number.format(published)}
         </span>
-      ))}
+      )}
       {covered > 0 ? (
         <span className="route-status__summary-traffic">
           {t("route.usage")} <strong>{number.format(usedGb)} / {number.format(quotaGb)} GB</strong>
@@ -143,8 +149,9 @@ function withCountryFlag(label: string, code: string | null | undefined): string
   return `${flag} ${label}`;
 }
 
-function RouteNode({ node, locale, timeZone, t }: {
+function RouteNode({ node, published, locale, timeZone, t }: {
   node: RouteStatusNode;
+  published: boolean | undefined;
   locale: AppLocale;
   timeZone: string;
   t: TFunction;
@@ -153,6 +160,9 @@ function RouteNode({ node, locale, timeZone, t }: {
   const usage = node.usedGb !== null && node.quotaGb !== null
     ? node.usedGb / node.quotaGb
     : null;
+  const publicationLabel = node.condition === "up" && published !== undefined
+    ? published ? "route.dnsPublished" : "route.dnsNotPublished"
+    : `route.node.${node.condition}` as const;
   const ratio = usage === null ? null : Math.min(usage, 1);
   const trafficTone = ratio === null ? "unknown" : ratio >= 1 ? "down" : ratio >= 0.8 ? "throttled" : "up";
   const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
@@ -166,9 +176,9 @@ function RouteNode({ node, locale, timeZone, t }: {
           <h3>{withCountryFlag(name, node.countryCode)}</h3>
           {node.provider ? <span>{node.provider}</span> : null}
         </div>
-        <span className="route-node__condition" data-tone={node.condition}>
+        <span className="route-node__condition" data-tone={publicationLabel === "route.dnsNotPublished" ? "unknown" : node.condition}>
           <i aria-hidden />
-          {t(`route.node.${node.condition}`)}
+          {t(publicationLabel)}
         </span>
       </div>
 

@@ -74,7 +74,7 @@ describe("DNS budget controller snapshots", () => {
     });
     expect(domains).toEqual([
       { name: "ai.example.test", routing: "proxied", nodeIds: [], withdrawn: [], originCountryCode: "SG", originPublished: true, ttlSeconds: 300, stale: false },
-      { name: "another.example.test", routing: "direct", nodeIds: ["hk-2"], withdrawn: [], originCountryCode: null, originPublished: false, ttlSeconds: 60, stale: true }
+      { name: "another.example.test", routing: "direct", nodeIds: ["hk-2"], withdrawn: [], originCountryCode: null, originPublished: false, ttlSeconds: 60, stale: true, status: "readFailed" }
     ]);
     expect(JSON.stringify(domains)).not.toContain("192.0.2.20");
   });
@@ -101,6 +101,19 @@ describe("DNS budget controller snapshots", () => {
       [],
       [{ nodeId: "hk-2", status: "unavailable" }]
     ]);
+  });
+
+  it("distinguishes automatic DNS propagation from conflicts", () => {
+    const { domains } = normalizeRouteStatus({
+      ...input,
+      domains: ["dns_reconciliation_pending", "additions_verified", "manual_dns_drift",
+        "unmanaged_record_conflict", "dns_read_failed"].map((condition, index) => ({
+        ...input.domains[1], name: `dns-${index}.example.test`, condition
+      }))
+    });
+    expect(domains.map((domain) => domain.status))
+      .toEqual(["syncing", "syncing", "conflict", "conflict", "readFailed"]);
+    expect(domains.every((domain) => domain.stale)).toBe(true);
   });
 
   it("keeps node status and published records independent of domain probes", () => {

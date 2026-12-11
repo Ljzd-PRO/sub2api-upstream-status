@@ -102,7 +102,11 @@ export function normalizeRouteStatus(value: unknown): RouteStatusSnapshot {
     const reportedNodes: unknown[] = Array.isArray(domain.published_nodes) ? domain.published_nodes : [];
     const nodeIds = [...new Set(reportedNodes.slice(0, 32)
       .filter((id): id is string => typeof id === "string" && knownNodeIds.has(id)))];
-    const stale = domain.condition === "dns_read_failed" || domain.condition === "dns_reconciliation_pending";
+    let status: RouteStatusSnapshot["domains"][number]["status"];
+    if (domain.condition === "dns_read_failed") status = "readFailed";
+    if (domain.condition === "dns_reconciliation_pending" || domain.condition === "additions_verified") status = "syncing";
+    if (domain.condition === "manual_dns_drift" || domain.condition === "unmanaged_record_conflict") status = "conflict";
+    const stale = status !== undefined;
     domains.push({
       name: domain.name,
       routing: proxied ? direct ? "mixed" : "proxied" : direct ? "direct" : "unknown",
@@ -111,7 +115,8 @@ export function normalizeRouteStatus(value: unknown): RouteStatusSnapshot {
       originCountryCode: countryCode(domain.origin_country_code),
       originPublished: domain.origin_published === true,
       ttlSeconds: ttl !== null && Number.isSafeInteger(ttl) && ttl > 0 ? ttl : null,
-      stale
+      stale,
+      ...(status ? { status } : {})
     });
   }
 

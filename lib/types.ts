@@ -403,6 +403,7 @@ export interface RouteStatusDomain {
   originPublished: boolean;
   ttlSeconds: number | null;
   stale: boolean;
+  status?: "syncing" | "readFailed" | "conflict";
 }
 
 export interface RouteStatusSnapshot {
