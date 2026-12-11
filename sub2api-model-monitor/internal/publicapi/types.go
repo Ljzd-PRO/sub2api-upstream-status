@@ -37,16 +37,16 @@ type Target struct {
 	AccountID       int64      `json:"accountId"`
 	RequestedModel  string     `json:"requestedModel"`
 	ExpectedModels  []string   `json:"expectedModels"`
-	StatusCode      string     `json:"statusCode"`
-	CandidateModel  string     `json:"candidateModel,omitempty"`
 	LastAttempt     *Run       `json:"lastAttempt"`
-	LastValidResult *Run       `json:"lastValidResult"`
+	LastScoredRun   *Run       `json:"lastScoredRun"`
 	NextScheduledAt *time.Time `json:"nextScheduledAt"`
-	Stale           bool       `json:"stale"`
 }
 
 type Run struct {
 	ConsecutiveRounds int        `json:"consecutiveRounds"`
+	RankingScore      *float64   `json:"rankingScore,omitempty"`
+	CandidateFamily   string     `json:"candidateFamily,omitempty"`
+	AnalysisDecision  string     `json:"analysisDecision,omitempty"`
 	ReasonCode        string     `json:"reasonCode,omitempty"`
 	ReferenceBuiltAt  string     `json:"referenceBuiltAt,omitempty"`
 	RunID             string     `json:"runId"`

@@ -197,7 +197,7 @@ func TestWorkerRoundTrip(t *testing.T) {
 				handler.ServeHTTP(w, httptest.NewRequest("GET", "/public/v1/accounts/17/history?model=configured-alias", nil))
 				var history struct {
 					Runs []struct {
-						StatusCode       int
+						OutcomeCode      int
 						ReasonCode       int
 						Message          string
 						CandidateModel   string
@@ -211,15 +211,15 @@ func TestWorkerRoundTrip(t *testing.T) {
 				}
 				run := history.Runs[0]
 				if wrong {
-					if run.ReasonCode != 1010 || run.CandidateModel != "" || run.Probability != nil || run.StatusCode != 250 {
+					if run.ReasonCode != 1010 || run.CandidateModel != "" || run.Probability != nil || run.OutcomeCode != 250 {
 						t.Fatalf("wrong-account verdict: %+v", run)
 					}
-				} else if run.StatusCode != 200 || run.SamplesUsed != 3 || run.CandidateModel == "" || run.ReferenceVersion != ref.Digest {
+				} else if run.OutcomeCode != 200 || run.SamplesUsed != 3 || run.CandidateModel == "" || run.ReferenceVersion != ref.Digest {
 					t.Fatalf("scored run: %+v", run)
 				}
 			}
 			summary, err := db.Targets(ctx, publicapi.Filter{AccountID: 17})
-			if err != nil || len(summary) != 1 || (summary[0].LastValidResult == nil) != wrong {
+			if err != nil || len(summary) != 1 || (summary[0].LastScoredRun == nil) != wrong {
 				t.Fatalf("unexpected last valid result: %+v %v", summary, err)
 			}
 			if gateway.requests != count {

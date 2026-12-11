@@ -138,53 +138,50 @@ components:
         models: {type: array, items: {$ref: '#/components/schemas/Target'}}
     Target:
       type: object
-      required: [accountId, requestedModel, expectedModels, statusCode, message, lastAttempt, lastValidResult, nextScheduledAt, stale]
+      required: [accountId, requestedModel, expectedModels, lastAttempt, lastScoredRun, nextScheduledAt]
       properties:
         accountId: {type: integer, format: int64}
         alias: {type: string, description: Operator-configured public alias}
         requestedModel: {type: string}
         expectedModels: {type: array, items: {type: string}}
-        statusCode: {$ref: "#/components/schemas/DetectionStatus"}
-        message: {type: string, description: English diagnostic message}
-        candidateModel: {type: string}
         lastAttempt:
           oneOf:
             - {$ref: '#/components/schemas/Run'}
             - {type: object, nullable: true, enum: [null]}
-        lastValidResult:
-          description: Latest conclusive observation subject to the configured freshness window
+        lastScoredRun:
+          description: Latest run that produced a model ranking
           oneOf:
             - {$ref: '#/components/schemas/Run'}
             - {type: object, nullable: true, enum: [null]}
         nextScheduledAt: {type: string, format: date-time, nullable: true}
-        stale: {type: boolean}
     Run:
       type: object
-      required: [runId, accountId, requestedModel, expectedModels, statusCode, message, startedAt, finishedAt, samplesUsed, consecutiveRounds]
+      required: [runId, accountId, requestedModel, expectedModels, outcomeCode, startedAt, finishedAt, samplesUsed]
       properties:
         runId: {type: string}
         accountId: {type: integer, format: int64}
         requestedModel: {type: string}
         expectedModels: {type: array, items: {type: string}}
         candidateModel: {type: string}
-        statusCode: {$ref: "#/components/schemas/DetectionStatus"}
+        outcomeCode: {$ref: "#/components/schemas/DetectionOutcome"}
         message: {type: string, description: English diagnostic message}
         startedAt: {type: string, format: date-time}
         finishedAt: {type: string, format: date-time, nullable: true}
         samplesUsed: {type: integer, minimum: 0}
-        consecutiveRounds: {type: integer, minimum: 0}
+        analysisDecision: {type: string, description: Dubias analysis decision when recorded}
+        rankingScore: {type: number, description: Dubias top-candidate ranking score}
+        candidateFamily: {type: string, description: Dubias top-candidate model family}
         reasonCode: {$ref: "#/components/schemas/DetectionReason"}
         referenceBuiltAt: {type: string, description: Reference dataset build timestamp when reported}
         sdkVersion: {type: string}
         referenceVersion: {type: string}
         recheckOf: {type: string}
         probability: {type: number, minimum: 0, maximum: 1, description: Calibrated classification probability when available}
-    DetectionStatus:
+    DetectionOutcome:
       type: integer
-      enum: [0, 100, 200, 210, 220, 230, 240, 250, 260]
+      enum: [0, 200, 230, 250, 260]
       description: |
-        0 unknown, 100 pending, 200 consistent, 210 suspected drift,
-        220 persistent drift, 230 inconclusive, 240 reference unavailable,
+        0 unknown, 200 model ranking produced, 230 no model ranking produced,
         250 detection unavailable, 260 interrupted.
     DetectionReason:
       type: integer

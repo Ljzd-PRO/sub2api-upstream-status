@@ -98,14 +98,12 @@ model-monitor restore -config /path/to/restore.yaml -file /path/to/monitor-backu
 
 | 路径 | 内容 |
 |---|---|
-| `GET /public/v1/accounts` | 批量账号和各模型的最新状态，支持 `accountId` 和 `model` |
-| `GET /public/v1/accounts/{accountId}` | 单账号的最新尝试、最后有效结果和数据新鲜度 |
+| `GET /public/v1/accounts` | 批量账号和各模型的最近尝试和最近取得排名的轮次，支持 `accountId` 和 `model` |
+| `GET /public/v1/accounts/{accountId}` | 单账号的最近尝试及最近取得排名的轮次 |
 | `GET /public/v1/accounts/{accountId}/history` | 按模型、时间范围和游标读取历次检测 |
 | `GET /public/v1/runs/{runId}` | 查询一轮的公开证据和复测关系 |
 
-面板按实例与数字 `accountId` 关联，并在账号内按 `requestedModel` 区分任务。候选在当前参考库中最接近采样指纹。一次结果为「疑似偏移」，独立复测持续指向同一预期外候选时为「持续偏移」。与模型能力或版本身份有关的判断还需要独立证据。公开接口只读已存结果，页面刷新不会产生生成请求。[OpenAPI 接口契约](openapi.yaml) · [Dubias 对排名的说明](https://lm.ikale.io/docs/sdk/)
-
-状态以数字 `statusCode`、可选的数字 `reasonCode` 和英文 `message` 返回。例如 210 表示疑似偏移，220 表示持续偏移。面板可按数字码选择文案和语言，读取既有历史也使用相同的契约。HTTP 错误保留相应状态码，JSON 提供数字 `code` 和英文 `message`。
+面板按实例、数字 `accountId` 和 `requestedModel` 关联。公开接口只读已存记录。每轮提供数字 `outcomeCode`、可选数字 `reasonCode`，以及模型候选、家族、评分、采样数、参考库版本、时间和复测关联。HTTP 错误提供数字 `code` 和英文 `message`。接入方用原始记录实现自己的判断规则及展示文案。服务内部根据连续采样安排自动复测。[OpenAPI 接口契约](openapi.yaml) · [Dubias 对排名的说明](https://lm.ikale.io/docs/sdk/)
 
 ## 验收记录
 

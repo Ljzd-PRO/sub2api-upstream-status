@@ -375,6 +375,9 @@ func (w *Worker) measure(ctx context.Context, task store.Task, target Target) (r
 	}
 	proof.analysis = analysis
 	run.CandidateModel = analysis.Prediction
+	run.CandidateFamily = analysis.FamilyPrediction
+	run.RankingScore = analysis.RankingScore
+	run.AnalysisDecision = analysis.Decision
 	run.SamplesUsed = analysis.UsedOutputs
 	if analysis.ProbabilityStatus == "reference_calibrated" {
 		run.Probability = analysis.Probability

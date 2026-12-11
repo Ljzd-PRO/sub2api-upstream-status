@@ -88,8 +88,8 @@ func TestRestartPreservesEvidenceAndBudget(t *testing.T) {
 	}
 	result := targets[0]
 	if result.LastAttempt == nil || result.LastAttempt.StatusCode != "interrupted" ||
-		result.LastValidResult == nil || result.LastValidResult.RunID != first.ID ||
-		result.CandidateModel != "model-b" || result.PublicAlias != "sample" {
+		result.LastScoredRun == nil || result.LastScoredRun.RunID != first.ID ||
+		result.LastScoredRun.CandidateModel != "model-b" || result.PublicAlias != "sample" {
 		t.Fatalf("unexpected public summary: %+v", result)
 	}
 	history, err := repo.Runs(ctx, publicapi.Filter{AccountID: target.AccountID})

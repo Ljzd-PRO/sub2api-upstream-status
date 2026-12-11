@@ -5,15 +5,14 @@ type responseCode struct {
 	message string
 }
 
-var statuses = map[string]responseCode{
-	"pending":             {100, "No completed detection"},
-	"consistent":          {200, "Model fingerprint matches the expected model"},
-	"suspected_drift":     {210, "Model fingerprint differs from the expected model"},
-	"persistent_drift":    {220, "Repeated model fingerprint deviation"},
-	"uncertain":           {230, "Detection result is inconclusive"},
-	"reference_uncovered": {240, "Expected model is missing from the reference dataset"},
-	"unavailable":         {250, "Detection unavailable"},
-	"interrupted":         {260, "Detection interrupted"},
+var outcomes = map[string]int{
+	"consistent":          200,
+	"suspected_drift":     200,
+	"persistent_drift":    200,
+	"reference_uncovered": 200,
+	"uncertain":           230,
+	"unavailable":         250,
+	"interrupted":         260,
 }
 
 var reasons = map[string]responseCode{
@@ -49,49 +48,37 @@ var httpErrors = map[string]responseCode{
 	"read_unavailable":   {50302, "Detection data is temporarily unavailable"},
 }
 
-func status(value string) responseCode {
-	if code, ok := statuses[value]; ok {
-		return code
-	}
-	return responseCode{0, "Unknown detection status"}
-}
-
-// Store records retain internal state identifiers. The HTTP projection always
-// translates both new and historical records into the same public contract.
+// Historical string states and internal recheck policy are projected into
+// collection outcomes plus the underlying model observation.
 type runResponse struct {
 	Run
-	StatusCode int    `json:"statusCode"`
-	ReasonCode int    `json:"reasonCode,omitempty"`
-	Message    string `json:"message"`
+	OutcomeCode       int     `json:"outcomeCode"`
+	StatusCode        *string `json:"statusCode,omitempty"`
+	ConsecutiveRounds *int    `json:"consecutiveRounds,omitempty"`
+	ReasonCode        int     `json:"reasonCode,omitempty"`
+	Message           string  `json:"message,omitempty"`
 }
 
 func publishRun(run Run) runResponse {
-	state := status(run.StatusCode)
 	reason := reasons[run.ReasonCode]
-	if reason.code != 0 {
-		state.message = reason.message
-	}
-	return runResponse{Run: run, StatusCode: state.code, ReasonCode: reason.code, Message: state.message}
+	return runResponse{Run: run, OutcomeCode: outcomes[run.StatusCode], ReasonCode: reason.code, Message: reason.message}
 }
 
 type targetResponse struct {
 	Target
-	StatusCode      int          `json:"statusCode"`
-	Message         string       `json:"message"`
-	LastAttempt     *runResponse `json:"lastAttempt"`
-	LastValidResult *runResponse `json:"lastValidResult"`
+	LastAttempt   *runResponse `json:"lastAttempt"`
+	LastScoredRun *runResponse `json:"lastScoredRun"`
 }
 
 func publishTarget(target Target) targetResponse {
-	state := status(target.StatusCode)
-	resp := targetResponse{Target: target, StatusCode: state.code, Message: state.message}
+	resp := targetResponse{Target: target}
 	if target.LastAttempt != nil {
 		run := publishRun(*target.LastAttempt)
 		resp.LastAttempt = &run
 	}
-	if target.LastValidResult != nil {
-		run := publishRun(*target.LastValidResult)
-		resp.LastValidResult = &run
+	if target.LastScoredRun != nil {
+		run := publishRun(*target.LastScoredRun)
+		resp.LastScoredRun = &run
 	}
 	return resp
 }

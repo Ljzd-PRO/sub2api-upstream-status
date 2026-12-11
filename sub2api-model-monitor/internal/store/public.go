@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"time"
 
 	"github.com/Ljzd-PRO/sub2api-model-monitor/internal/publicapi"
 )
@@ -15,10 +14,9 @@ var _ publicapi.Reader = (*Store)(nil)
 func (s *Store) Targets(ctx context.Context, filter publicapi.Filter) ([]publicapi.Target, error) {
 	query := `SELECT t.account_id, t.requested_model, t.expected_models, t.public_alias, t.next_at,
         COALESCE((SELECT min(q.due_at) FROM tasks q WHERE q.target_key=t.key AND q.state='queued'), 0),
-        COALESCE((SELECT max(q.due_at) FROM tasks q WHERE q.target_key=t.key AND q.recheck_of IS NULL), 0),
         (SELECT q.public_result FROM tasks q WHERE q.target_key=t.key AND q.state='finished'
             ORDER BY q.started_at DESC, q.id DESC LIMIT 1),
-        (SELECT q.public_result FROM tasks q WHERE q.target_key=t.key AND q.state='finished' AND q.valid=1
+        (SELECT q.public_result FROM tasks q WHERE q.target_key=t.key AND q.state='finished' AND (q.valid=1 OR json_extract(q.public_result,'$.statusCode')='reference_uncovered')
             ORDER BY q.started_at DESC, q.id DESC LIMIT 1)
         FROM targets t WHERE t.active=1 AND t.published=1`
 	var args []any
@@ -37,13 +35,12 @@ func (s *Store) Targets(ctx context.Context, filter publicapi.Filter) ([]publica
 	}
 	defer rows.Close()
 	targets := make([]publicapi.Target, 0)
-	now := time.Now()
 	for rows.Next() {
 		var target publicapi.Target
-		var next, queued, lastDue int64
+		var next, queued int64
 		var expected, attempt, valid []byte
 		if err := rows.Scan(&target.AccountID, &target.RequestedModel, &expected, &target.PublicAlias, &next,
-			&queued, &lastDue, &attempt, &valid); err != nil {
+			&queued, &attempt, &valid); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(expected, &target.ExpectedModels); err != nil {
@@ -52,7 +49,7 @@ func (s *Store) Targets(ctx context.Context, filter publicapi.Filter) ([]publica
 		if target.LastAttempt, err = decodeRun(attempt); err != nil {
 			return nil, err
 		}
-		if target.LastValidResult, err = decodeRun(valid); err != nil {
+		if target.LastScoredRun, err = decodeRun(valid); err != nil {
 			return nil, err
 		}
 		scheduledAt := next
@@ -62,15 +59,6 @@ func (s *Store) Targets(ctx context.Context, filter publicapi.Filter) ([]publica
 		if scheduledAt != 0 {
 			due := decodeTime(scheduledAt)
 			target.NextScheduledAt = &due
-		}
-		target.StatusCode = "pending"
-		if latest := target.LastAttempt; latest != nil {
-			target.StatusCode, target.CandidateModel = latest.StatusCode, latest.CandidateModel
-		}
-		if recent := target.LastValidResult; recent != nil {
-			target.StatusCode, target.CandidateModel = recent.StatusCode, recent.CandidateModel
-			target.Stale = lastDue > encodeTime(recent.StartedAt) || (next != 0 && !decodeTime(next).After(now)) ||
-				(target.LastAttempt != nil && target.LastAttempt.RunID != recent.RunID)
 		}
 		targets = append(targets, target)
 	}

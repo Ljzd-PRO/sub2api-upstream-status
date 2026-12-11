@@ -73,9 +73,9 @@ func sampleHandler() (*memoryReader, http.Handler) {
 	at := time.Date(2026, 12, 11, 7, 0, 0, 0, time.UTC)
 	store := &memoryReader{
 		targets: []Target{
-			{AccountID: 7, RequestedModel: "B", StatusCode: "pending"},
+			{AccountID: 7, RequestedModel: "B"},
 			{AccountID: 3, RequestedModel: "A", PublicAlias: "Primary"},
-			{AccountID: 7, RequestedModel: "A", Stale: true, LastAttempt: &Run{StatusCode: "unavailable", ReasonCode: "timeout"}, LastValidResult: &Run{StatusCode: "consistent"}},
+			{AccountID: 7, RequestedModel: "A", LastAttempt: &Run{StatusCode: "unavailable", ReasonCode: "timeout"}, LastScoredRun: &Run{StatusCode: "consistent"}},
 		},
 		runs: []Run{
 			{AccountID: 7, RunID: "b", StartedAt: at, RequestedModel: "A"},
@@ -100,10 +100,11 @@ func TestBrowseAndRevalidate(t *testing.T) {
 		t.Fatalf("unexpected accounts: %s", w.Body.String())
 	}
 	model := response.Accounts[1].Models[0]
-	if model.RequestedModel != "A" || !model.Stale || model.LastValidResult.StatusCode != 200 || model.LastAttempt.StatusCode != 250 || model.LastAttempt.ReasonCode != 1015 {
+	if model.RequestedModel != "A" || model.LastScoredRun.OutcomeCode != 200 || model.LastAttempt.OutcomeCode != 250 || model.LastAttempt.ReasonCode != 1015 {
 		t.Fatalf("summary lost measurements: %+v", model)
 	}
-	if model.LastAttempt.Message != "Detection request timed out" || strings.Contains(w.Body.String(), `"label"`) || strings.Contains(w.Body.String(), `"reason"`) {
+	if model.LastAttempt.Message != "Detection request timed out" || strings.Contains(w.Body.String(), `"label"`) ||
+		strings.Contains(w.Body.String(), `"statusCode"`) || strings.Contains(w.Body.String(), `"consecutiveRounds"`) {
 		t.Fatalf("unexpected public wording: %s", w.Body.String())
 	}
 	if w.Header().Get("Access-Control-Allow-Origin") != "https://status.example" {
@@ -114,11 +115,11 @@ func TestBrowseAndRevalidate(t *testing.T) {
 	if tag == "" || w.Code != 304 || w.Body.Len() != 0 || w.Header().Get("Access-Control-Allow-Origin") != "" {
 		t.Fatalf("conditional request: %#v", w)
 	}
-	s.targets[0].StatusCode = "suspected_drift"
+	s.targets[0].LastAttempt = &Run{StatusCode: "suspected_drift"}
 	if w = request(h, "GET", "/public/v1/accounts", map[string]string{"If-None-Match": tag}); w.Code != 200 || w.Header().Get("ETag") == tag {
 		t.Fatal("changed projection must revalidate")
 	}
-	if w = request(h, "GET", "/public/v1/accounts?accountId=7&model=B", nil); !strings.Contains(w.Body.String(), "\"statusCode\":210") || strings.Contains(w.Body.String(), "\"stale\":true") {
+	if w = request(h, "GET", "/public/v1/accounts?accountId=7&model=B", nil); !strings.Contains(w.Body.String(), "\"outcomeCode\":200") || strings.Contains(w.Body.String(), `"statusCode"`) {
 		t.Fatal(w.Body.String())
 	}
 }
