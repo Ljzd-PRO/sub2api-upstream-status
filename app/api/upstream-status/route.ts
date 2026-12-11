@@ -10,6 +10,7 @@ import {
   shouldFetchActiveUsage,
   shouldFetchPassiveUsage
 } from "@/lib/normalize";
+import { readAccountFingerprints } from "@/lib/model-fingerprint";
 import { maskAccountName } from "@/lib/privacy";
 import { Sub2APIClient } from "@/lib/sub2api";
 import type {
@@ -29,9 +30,10 @@ export async function GET() {
     const client = new Sub2APIClient(config);
     const now = new Date();
 
-    const results = await Promise.all(
-      config.accountIds.map((id) => fetchAccountStatus(client, id, now, config.maskAccountNames))
-    );
+    const [results, fingerprints] = await Promise.all([
+      Promise.all(config.accountIds.map((id) => fetchAccountStatus(client, id, now, config.maskAccountNames))),
+      readAccountFingerprints(config.accountIds)
+    ]);
 
     const accounts = results
       .map((result) => {
@@ -51,6 +53,7 @@ export async function GET() {
         );
         return {
           ...account,
+          fingerprint: fingerprints.get(account.id),
           platformRank: resolvePlatformRank(account.platform, config.platformOrder)
         };
       })

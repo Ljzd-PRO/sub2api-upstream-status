@@ -185,7 +185,39 @@ export interface PanelUsageWindow {
   stats: Sub2APIWindowStats | null;
 }
 
+export interface PanelFingerprintRun {
+  outcomeCode: number;
+  reasonCode: number | null;
+  expectedModels: string[];
+  expectedModelsCovered: boolean | null;
+  candidateModel: string | null;
+  candidateDisplayName: string | null;
+  candidateFamily: string | null;
+  probability: number | null;
+  analysisDecision: string | null;
+  samplesUsed: number;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+export interface PanelFingerprintModel {
+  requestedModel: string;
+  displayName: string;
+  effort: string | null;
+  expectedModels: string[];
+  lastAttempt: PanelFingerprintRun | null;
+  lastScoredRun: PanelFingerprintRun | null;
+  nextScheduledAt: string | null;
+}
+
+export interface PanelFingerprintSnapshot {
+  sourceState: "fresh" | "stale" | "unavailable";
+  generatedAt: string | null;
+  models: PanelFingerprintModel[];
+}
+
 export interface PanelAccountStatus {
+  fingerprint?: PanelFingerprintSnapshot;
   id: number;
   name: string;
   platform: string;

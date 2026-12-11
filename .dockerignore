@@ -13,3 +13,7 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .DS_Store
+.gstack/
+.private-backups/
+.ssh/
+sub2api-model-monitor/
