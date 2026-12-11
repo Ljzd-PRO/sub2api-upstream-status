@@ -87,10 +87,6 @@ export function AccountCard({
         />
       ) : null}
 
-      {account.fingerprint ? (
-        <ModelFingerprintCard data={account.fingerprint} locale={locale} timeZone={timeZone} t={t} />
-      ) : null}
-
       {account.permanentCredits.supported ? (
         <section
           className="permanent-credits"
@@ -121,6 +117,10 @@ export function AccountCard({
           </div>
           <small>{t("account.permanentCreditsHelp")}</small>
         </section>
+      ) : null}
+
+      {account.fingerprint ? (
+        <ModelFingerprintCard data={account.fingerprint} locale={locale} timeZone={timeZone} t={t} />
       ) : null}
 
       <div className="window-list">
