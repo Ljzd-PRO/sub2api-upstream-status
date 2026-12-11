@@ -13,6 +13,7 @@ var outcomes = map[string]int{
 	"uncertain":           230,
 	"unavailable":         250,
 	"interrupted":         260,
+	"skipped":             270,
 }
 
 var reasons = map[string]responseCode{
@@ -32,6 +33,7 @@ var reasons = map[string]responseCode{
 	"model_or_protocol_unavailable": {1014, "Model or protocol unavailable"},
 	"timeout":                       {1015, "Detection request timed out"},
 	"sample_failed":                 {1016, "No complete detection response"},
+	"no_recent_user_usage":          {1017, "No user usage recorded since the last completed detection"},
 }
 
 var httpErrors = map[string]responseCode{

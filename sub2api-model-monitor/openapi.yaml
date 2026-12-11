@@ -179,20 +179,20 @@ components:
         probability: {type: number, minimum: 0, maximum: 1, description: Calibrated classification probability when available}
     DetectionOutcome:
       type: integer
-      enum: [0, 200, 230, 250, 260]
+      enum: [0, 200, 230, 250, 260, 270]
       description: |
         0 unknown, 200 model ranking produced, 230 no model ranking produced,
-        250 detection unavailable, 260 interrupted.
+        250 detection unavailable, 260 interrupted, 270 skipped.
     DetectionReason:
       type: integer
-      enum: [1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016]
+      enum: [1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017]
       description: |
         1001 configuration changed, 1002 account unavailable, 1003 not schedulable,
         1004 account changed, 1005 challenge generation failed, 1006 routing check
         failed, 1007 interrupted, 1008 storage error, 1009 budget used,
         1010 unverified account, 1011 scoring error, 1012 rate limited,
         1013 upstream unavailable, 1014 model or protocol unavailable, 1015 timeout,
-        1016 incomplete response.
+        1016 incomplete response, 1017 no user usage since last completed detection.
     Error:
       type: object
       required: [code, message]

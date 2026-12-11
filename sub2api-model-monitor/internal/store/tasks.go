@@ -280,3 +280,16 @@ func (s *Store) LastValid(ctx context.Context, targetKey, referenceVersion strin
 	}
 	return decodeRun(raw)
 }
+
+// LastSampledAt is per account/model target. Idle skips and incomplete probes
+// leave the start of the usage window in place.
+func (s *Store) LastSampledAt(ctx context.Context, targetKey string) (time.Time, error) {
+	var finished int64
+	err := s.db.QueryRowContext(ctx, `SELECT finished_at FROM tasks
+        WHERE target_key=? AND state='finished' AND json_extract(public_result,'$.samplesUsed')>=3
+        ORDER BY started_at DESC, id DESC LIMIT 1`, targetKey).Scan(&finished)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, nil
+	}
+	return decodeTime(finished), err
+}

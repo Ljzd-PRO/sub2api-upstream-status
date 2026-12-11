@@ -53,9 +53,10 @@ type Config struct {
 	RecheckMin        time.Duration `yaml:"recheckMin"`
 	RecheckMax        time.Duration `yaml:"recheckMax"`
 	Dispatch          struct {
-		RandomizeAccounts bool          `yaml:"randomizeAccounts"`
-		AccountGapMin     time.Duration `yaml:"accountGapMin"`
-		AccountGapMax     time.Duration `yaml:"accountGapMax"`
+		RandomizeAccounts  bool          `yaml:"randomizeAccounts"`
+		AccountGapMin      time.Duration `yaml:"accountGapMin"`
+		AccountGapMax      time.Duration `yaml:"accountGapMax"`
+		SkipUnusedAccounts bool          `yaml:"skipUnusedAccounts"`
 	} `yaml:"dispatch"`
 	Jobs     []Job `yaml:"jobs"`
 	location *time.Location
@@ -108,6 +109,7 @@ func LoadConfig(path string) (*Config, error) {
 	cfg.Dispatch.RandomizeAccounts = true
 	cfg.Dispatch.AccountGapMin = 5 * time.Minute
 	cfg.Dispatch.AccountGapMax = 15 * time.Minute
+	cfg.Dispatch.SkipUnusedAccounts = true
 	cfg.Sub2API.AdminKeyEnv = "SUB2API_ADMIN_KEY"
 	cfg.Sub2API.ProbeAPIKeyEnv = "SUB2API_PROBE_KEY"
 	cfg.Sub2API.RouteSettle = 2 * time.Second

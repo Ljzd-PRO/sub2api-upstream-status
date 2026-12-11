@@ -7,6 +7,7 @@ dispatch:
   randomizeAccounts: true
   accountGapMin: 5m
   accountGapMax: 15m
+  skipUnusedAccounts: true
 
 sub2api:
   baseUrl: https://sub2api.example.com

@@ -298,6 +298,24 @@ func (w *Worker) measure(ctx context.Context, task store.Task, target Target) (r
 	if account.Platform != target.Account.Platform || account.Type != target.Account.Type {
 		return fail("account_changed")
 	}
+	if w.Config.Dispatch.SkipUnusedAccounts && task.RecheckOf == "" {
+		since, err := w.Store.LastSampledAt(ctx, target.Key)
+		if err != nil {
+			return fail("storage_error")
+		}
+		if !since.IsZero() {
+			used, err := w.Client.HasExternalUsage(ctx, account.ID, w.Config.Sub2API.ProbeGroupID, w.Config.Sub2API.ProbeAPIKeyID, since)
+			if ctx.Err() != nil {
+				return fail("interrupted")
+			}
+			if err != nil {
+				slog.Warn("could not confirm account inactivity; running detection", "accountId", account.ID, "error", err)
+			} else if !used {
+				run.StatusCode, run.ReasonCode = "skipped", "no_recent_user_usage"
+				return run, false, nil, nil
+			}
+		}
+	}
 	challenges, err := dubias.Challenges()
 	if err != nil {
 		return fail("challenge_error")

@@ -30,6 +30,9 @@ type workerGateway struct {
 	wrongAccount     bool
 	requests, probes int
 	checks           []string
+	userUsage        bool
+	usageChecks      int
+	groupWrites      int
 }
 
 func (g *workerGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -90,6 +93,7 @@ func (g *workerGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.group.Platform = fields.Platform
 		data = g.group
 	case "PUT /accounts/17":
+		g.groupWrites++
 		var fields struct {
 			IDs []int64 `json:"group_ids"`
 		}
@@ -100,6 +104,18 @@ func (g *workerGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		data = g.account
 	case "GET /usage":
 		rid := r.URL.Query().Get("request_id")
+		if rid == "" {
+			g.usageChecks++
+			if r.URL.Query().Get("account_id") != "17" {
+				g.t.Error("missing account usage filter")
+			}
+			row := sub2api.Usage{ID: 1, AccountID: 17, GroupID: 87, APIKeyID: 99, CreatedAt: time.Now().UTC()}
+			if g.userUsage {
+				row.GroupID, row.APIKeyID = 4, 42
+			}
+			data = page([]sub2api.Usage{row}, 1)
+			break
+		}
 		g.checks = append(g.checks, rid)
 		expected := fmt.Sprintf("client:generated-%d", len(g.checks))
 		if rid != expected {
@@ -145,7 +161,7 @@ func TestWorkerRoundTrip(t *testing.T) {
 	for _, wrong := range []bool{false, true} {
 		t.Run(fmt.Sprintf("wrongAccount=%t", wrong), func(t *testing.T) {
 			ctx := t.Context()
-			gateway := &workerGateway{t: t, wrongAccount: wrong, replies: replies,
+			gateway := &workerGateway{t: t, wrongAccount: wrong, replies: append(slices.Clone(replies), replies...),
 				account: sub2api.Account{ID: 17, Platform: "openai", Type: "apikey", Status: "active", Schedulable: true, GroupIDs: []int64{4, 9}},
 				group:   sub2api.Group{ID: 87, Name: "diagnostic", Platform: "anthropic", IsExclusive: true, Status: "active"}}
 			server := httptest.NewServer(gateway)
@@ -159,11 +175,12 @@ func TestWorkerRoundTrip(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = db.Close() })
-			job := Job{Name: "fixture", Schedule: Schedule{Interval: time.Hour}, Models: []Model{{RequestedModel: "configured-alias", ExpectedModels: []string{"claude-haiku-4.5"}, Protocol: "chat_completions", Stream: &stream, Timeout: 5 * time.Second}}}
+			job := Job{Name: "fixture", Schedule: Schedule{Interval: 25 * time.Millisecond}, Models: []Model{{RequestedModel: "configured-alias", ExpectedModels: []string{"claude-haiku-4.5"}, Protocol: "chat_completions", Stream: &stream, Timeout: 5 * time.Second}}}
 			job.Accounts.IDs = []int64{17}
-			cfg := Config{InstanceID: "fixture", location: time.UTC, Timezone: "UTC", DailyRequestLimit: 3, Jobs: []Job{job}}
+			cfg := Config{InstanceID: "fixture", location: time.UTC, Timezone: "UTC", DailyRequestLimit: 6, Jobs: []Job{job}}
 			cfg.Sub2API.BaseURL, cfg.Sub2API.ProbeGroupID, cfg.Sub2API.ProbeAPIKeyID = server.URL, 87, 99
 			cfg.Public.AccountIDs = []int64{17}
+			cfg.Dispatch.SkipUnusedAccounts = true
 			worker := Worker{Config: &cfg, Store: db, Client: client, HTTPClient: server.Client(), ProbeKey: "example-probe", ref: ref,
 				Router: &sub2api.Router{Client: client, GroupID: 87, KeyID: 99, ProbeKey: "example-probe", Journal: db}}
 			now := time.Now().UTC()
@@ -225,6 +242,36 @@ func TestWorkerRoundTrip(t *testing.T) {
 			if gateway.requests != count {
 				t.Fatalf("public reads made %d upstream requests", gateway.requests-count)
 			}
+			if wrong {
+				return
+			}
+			tickNext := func() {
+				t.Helper()
+				records, err := db.ActiveTargets(ctx)
+				if err != nil || len(records) != 1 {
+					t.Fatalf("active targets: %v %v", records, err)
+				}
+				if delay := time.Until(records[0].NextAt); delay > 0 {
+					time.Sleep(delay)
+				}
+				if err := worker.tick(ctx, targets, time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tickNext()
+			summary, err = db.Targets(ctx, publicapi.Filter{AccountID: 17})
+			if err != nil || len(summary) != 1 || summary[0].LastAttempt.StatusCode != "skipped" ||
+				summary[0].LastScoredRun == nil || gateway.probes != 3 || gateway.groupWrites != 2 {
+				t.Fatalf("idle check should preserve last sample without routing or probing: %v %v", summary, err)
+			}
+			gateway.userUsage = true
+			tickNext()
+			summary, err = db.Targets(ctx, publicapi.Filter{AccountID: 17})
+			if err != nil || len(summary) != 1 || summary[0].LastAttempt.StatusCode != "consistent" ||
+				gateway.probes != 6 || gateway.usageChecks != 2 || gateway.groupWrites != 4 {
+				t.Fatalf("account with renewed user activity should be probed: %v %v", summary, err)
+			}
+
 		})
 	}
 }
