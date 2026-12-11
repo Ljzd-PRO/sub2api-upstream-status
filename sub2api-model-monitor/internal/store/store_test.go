@@ -27,7 +27,7 @@ func TestRestartPreservesEvidenceAndBudget(t *testing.T) {
 	if err := repo.Schedule(ctx, target.Key, now, next, next, 0); err != nil {
 		t.Fatal(err)
 	}
-	first, err := repo.Due(ctx, now)
+	first, err := repo.Due(ctx, now, DispatchPolicy{})
 	if err != nil || first == nil {
 		t.Fatalf("claim: %+v %v", first, err)
 	}
@@ -48,7 +48,7 @@ func TestRestartPreservesEvidenceAndBudget(t *testing.T) {
 	if err := repo.Finish(ctx, first.ID, publicapi.Run{}, false, nil, nil); err != nil {
 		t.Fatalf("idempotent finish: %v", err)
 	}
-	again, err := repo.Due(ctx, recheck)
+	again, err := repo.Due(ctx, recheck, DispatchPolicy{})
 	if err != nil || again == nil || again.RecheckOf != first.ID {
 		t.Fatalf("recheck: %+v %v", again, err)
 	}
@@ -158,13 +158,76 @@ func TestSchedulesCoalesceAndBackupRestoresPaused(t *testing.T) {
 	if paused, err := copyRepo.Paused(ctx); err != nil || !paused {
 		t.Fatalf("expected restored store paused: %v %v", paused, err)
 	}
-	if task, err := copyRepo.Due(ctx, next); err != nil || task != nil {
+	if task, err := copyRepo.Due(ctx, next, DispatchPolicy{}); err != nil || task != nil {
 		t.Fatalf("claim succeeded while paused: %+v %v", task, err)
 	}
 	if err := copyRepo.SetPaused(ctx, false); err != nil {
 		t.Fatal(err)
 	}
-	if task, err := copyRepo.Due(ctx, next); err != nil || task == nil || !task.DueAt.Equal(next) {
+	if task, err := copyRepo.Due(ctx, next, DispatchPolicy{}); err != nil || task == nil || !task.DueAt.Equal(next) {
 		t.Fatalf("latest queued occurrence was not recovered: %+v %v", task, err)
+	}
+}
+
+func TestAccountDispatchGapSurvivesReopen(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "monitor.sqlite")
+	repo, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)
+	next := base.Add(time.Hour)
+	targets := []Target{
+		{Key: "first", AccountID: 1, RequestedModel: "first", NextAt: base, NextBase: base},
+		{Key: "first-other-model", AccountID: 1, RequestedModel: "second", NextAt: base.Add(time.Second), NextBase: base},
+		{Key: "second", AccountID: 2, RequestedModel: "first", NextAt: base.Add(time.Second), NextBase: base},
+	}
+	if err := repo.SyncTargets(ctx, targets); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range targets {
+		if err := repo.Schedule(ctx, target.Key, target.NextAt, next, next, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	policy := DispatchPolicy{AccountGapMin: 5 * time.Minute, AccountGapMax: 15 * time.Minute}
+	start := base.Add(2 * time.Second)
+	first, err := repo.Due(ctx, start, policy)
+	if err != nil || first == nil || first.TargetKey != "first" {
+		t.Fatalf("first pick with random order off: %+v, %v", first, err)
+	}
+	if ok, err := repo.ReserveRound(ctx, first.ID, "2026-12-12", 6); err != nil || !ok {
+		t.Fatalf("reserve: %t, %v", ok, err)
+	}
+	if err := repo.Finish(ctx, first.ID, publicapi.Run{StatusCode: "consistent", FinishedAt: &start}, true, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+	repo, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+	policy.RandomizeAccounts = true
+	same, err := repo.Due(ctx, start.Add(time.Second), policy)
+	if err != nil || same == nil || same.TargetKey != "first-other-model" {
+		t.Fatalf("same-account model during gap: %+v, %v", same, err)
+	}
+	sameFinished := start.Add(2 * time.Second)
+	if err := repo.Finish(ctx, same.ID, publicapi.Run{StatusCode: "skipped", FinishedAt: &sameFinished}, false, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	gap := policy.accountGap(first.ID)
+	if gap < 5*time.Minute || gap > 15*time.Minute {
+		t.Fatalf("gap outside range: %v", gap)
+	}
+	if blocked, err := repo.Due(ctx, start.Add(gap-time.Nanosecond), policy); err != nil || blocked != nil {
+		t.Fatalf("cross-account test started early: %+v, %v", blocked, err)
+	}
+	if ready, err := repo.Due(ctx, start.Add(gap), policy); err != nil || ready == nil || ready.TargetKey != "second" {
+		t.Fatalf("cross-account test not selected at end of gap: %+v, %v", ready, err)
 	}
 }

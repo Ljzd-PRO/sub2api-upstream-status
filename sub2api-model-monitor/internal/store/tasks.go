@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,12 @@ type Task struct {
 	RecheckOf string
 	DueAt     time.Time
 	StartedAt time.Time
+}
+
+type DispatchPolicy struct {
+	RandomizeAccounts bool
+	AccountGapMin     time.Duration
+	AccountGapMax     time.Duration
 }
 
 func makeTaskID(key string, due int64, recheckOf string) string {
@@ -70,17 +77,48 @@ func (s *Store) Schedule(ctx context.Context, key string, due, nextAt, nextBase 
 	return tx.Commit()
 }
 
-// Due atomically claims one ready job. The database also enforces a single
-// running task, including across separate connections.
-func (s *Store) Due(ctx context.Context, now time.Time) (*Task, error) {
+// Due atomically claims the oldest ready task for the selected account. Choose
+// among accounts, so configuring more models does not increase an account's odds.
+func (s *Store) Due(ctx context.Context, now time.Time, policy DispatchPolicy) (*Task, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var coolingAccount, lastStarted int64
+	if policy.AccountGapMax > 0 {
+		var accountID, finished int64
+		var runID string
+		err := tx.QueryRowContext(ctx, `SELECT t.account_id, q.id, q.started_at, q.finished_at
+            FROM tasks q JOIN targets t ON t.key=q.target_key
+            WHERE q.state='finished' AND q.reservations>0
+            ORDER BY q.finished_at DESC, q.id DESC LIMIT 1`).
+			Scan(&accountID, &runID, &lastStarted, &finished)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		if err == nil && now.Before(decodeTime(finished).Add(policy.accountGap(runID))) {
+			coolingAccount = accountID
+		}
+	}
 	startedAt := encodeTime(now)
-	row := s.db.QueryRowContext(ctx, `UPDATE tasks SET state='started', started_at=? WHERE id=(
-        SELECT q.id FROM tasks q JOIN targets t ON t.key=q.target_key AND t.active=1
+	row := tx.QueryRowContext(ctx, `WITH ready AS MATERIALIZED (
+        SELECT q.id, q.due_at, t.account_id FROM tasks q JOIN targets t ON t.key=q.target_key AND t.active=1
         WHERE q.state='queued' AND q.due_at <= ?
           AND NOT EXISTS(SELECT 1 FROM tasks busy WHERE busy.state='started')
           AND NOT EXISTS(SELECT 1 FROM metadata WHERE key='paused' AND value='true')
-        ORDER BY q.due_at, q.id LIMIT 1
-    ) RETURNING id, target_key, COALESCE(recheck_of,''), due_at`, startedAt, startedAt)
+    ), eligible AS (
+        SELECT id, due_at, row_number() OVER (PARTITION BY account_id ORDER BY due_at, id) AS rank
+        FROM ready
+        WHERE ?=0 OR (account_id=? AND (due_at<=? OR NOT EXISTS(
+            SELECT 1 FROM ready other WHERE other.account_id<>?
+        )))
+    )
+    UPDATE tasks SET state='started', started_at=? WHERE id=(
+        SELECT id FROM eligible WHERE rank=1
+        ORDER BY CASE WHEN ? THEN random() END, due_at, id LIMIT 1
+    ) RETURNING id, target_key, COALESCE(recheck_of,''), due_at`,
+		startedAt, coolingAccount, coolingAccount, lastStarted, coolingAccount, startedAt, policy.RandomizeAccounts)
 	var task Task
 	var due int64
 	if err := row.Scan(&task.ID, &task.TargetKey, &task.RecheckOf, &due); err != nil {
@@ -90,7 +128,17 @@ func (s *Store) Due(ctx context.Context, now time.Time) (*Task, error) {
 		return nil, err
 	}
 	task.DueAt, task.StartedAt = decodeTime(due), decodeTime(startedAt)
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
 	return &task, nil
+}
+
+func (p DispatchPolicy) accountGap(runID string) time.Duration {
+	// A completed run fixes one random-looking delay across polls and restarts.
+	digest := sha256.Sum256([]byte(runID))
+	width := uint64(p.AccountGapMax-p.AccountGapMin) + 1
+	return p.AccountGapMin + time.Duration(binary.BigEndian.Uint64(digest[:8])%width)
 }
 
 // Reserve records one individual request before it can be sent. A zero limit

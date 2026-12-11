@@ -61,7 +61,8 @@ handle /public/v1/* {
 
 - `accounts.ids` 适合固定账号。动态选择可以按 `platforms`、`types`、`groupIds` 配置，再用 `excludeIds` 排除账号。先运行 `plan` 检查实际会匹配的实例 ID、账号 ID、模型及计划时间。
 - `requestedModel` 是发给网关的模型名。`expectedModels` 是允许匹配的 Dubias 参考模型 ID。请求名有意转发到其他模型时，把被认可的目标写入该集合。模型协议可配置为 `responses`、`chat_completions`、`messages` 或 `gemini`。
-- 每个任务在 `schedule.interval` 和五字段 `schedule.cron` 中选一个。`jitter` 将执行时间在计划时刻后随机推迟。配置以 `timezone` 为准。例如 `"0 3 * * *"` 配 `20m` 时，任务在每天 03:00 至 03:20 之间到期，多个账号和模型按队列顺序检测。
+- 每个任务在 `schedule.interval` 和五字段 `schedule.cron` 中选一个。`jitter` 将执行时间在计划时刻后随机推迟。配置以 `timezone` 为准。例如 `"0 3 * * *"` 配 `20m` 时，任务在每天 03:00 至 03:20 之间到期。
+- `dispatch.randomizeAccounts` 默认开启，从已到期且可派发的账号中随机选择，再执行该账号最早到期的任务。设为 `false` 后按到期时间排序。检测完成后，切换到另一个账号须等待随机间隔，默认 `accountGapMin: 5m`、`accountGapMax: 15m`。调度器用已完成轮次计算间隔，重启后沿用同一个等待终点。两个间隔均设为 `0s` 可取消跨账号等待。
 - 每轮最多发出三次生成请求。疑似偏移时，系统会安排独立复测，再发三次。默认每日上限为 60 次，可调整 `dailyRequestLimit`。
 - 默认从 Dubias 取参考包并保存在 `/data/reference`。部署离线参考包时，挂载其目录并配置 `reference.directory`。可以另外用 `reference.digest` 固定摘要。历史轮次携带实际评分使用的参考版本。
 

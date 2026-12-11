@@ -52,8 +52,13 @@ type Config struct {
 	DailyRequestLimit int           `yaml:"dailyRequestLimit"`
 	RecheckMin        time.Duration `yaml:"recheckMin"`
 	RecheckMax        time.Duration `yaml:"recheckMax"`
-	Jobs              []Job         `yaml:"jobs"`
-	location          *time.Location
+	Dispatch          struct {
+		RandomizeAccounts bool          `yaml:"randomizeAccounts"`
+		AccountGapMin     time.Duration `yaml:"accountGapMin"`
+		AccountGapMax     time.Duration `yaml:"accountGapMax"`
+	} `yaml:"dispatch"`
+	Jobs     []Job `yaml:"jobs"`
+	location *time.Location
 }
 
 type Job struct {
@@ -100,6 +105,9 @@ func LoadConfig(path string) (*Config, error) {
 	}
 	defer file.Close()
 	cfg := &Config{Timezone: "Asia/Shanghai", DailyRequestLimit: 60, RecheckMin: 5 * time.Minute, RecheckMax: 15 * time.Minute}
+	cfg.Dispatch.RandomizeAccounts = true
+	cfg.Dispatch.AccountGapMin = 5 * time.Minute
+	cfg.Dispatch.AccountGapMax = 15 * time.Minute
 	cfg.Sub2API.AdminKeyEnv = "SUB2API_ADMIN_KEY"
 	cfg.Sub2API.ProbeAPIKeyEnv = "SUB2API_PROBE_KEY"
 	cfg.Sub2API.RouteSettle = 2 * time.Second
@@ -135,6 +143,9 @@ func LoadConfig(path string) (*Config, error) {
 	}
 	if cfg.Sub2API.RouteSettle < 0 || cfg.Sub2API.RouteSettle > time.Minute {
 		return nil, errors.New("sub2api.routeSettle must be between 0 and 1m")
+	}
+	if cfg.Dispatch.AccountGapMin < 0 || cfg.Dispatch.AccountGapMax < cfg.Dispatch.AccountGapMin {
+		return nil, errors.New("dispatch account gap requires 0 <= accountGapMin <= accountGapMax")
 	}
 	if cfg.DailyRequestLimit < 3 || cfg.RecheckMin < time.Second || cfg.RecheckMax < cfg.RecheckMin ||
 		cfg.RecheckMax > 24*time.Hour || cfg.Storage.PrivateRetention < 0 ||

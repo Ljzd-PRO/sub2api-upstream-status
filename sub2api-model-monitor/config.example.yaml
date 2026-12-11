@@ -3,6 +3,10 @@ timezone: Asia/Shanghai
 dailyRequestLimit: 60
 recheckMin: 5m
 recheckMax: 15m
+dispatch:
+  randomizeAccounts: true
+  accountGapMin: 5m
+  accountGapMax: 15m
 
 sub2api:
   baseUrl: https://sub2api.example.com

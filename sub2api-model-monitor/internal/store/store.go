@@ -146,6 +146,10 @@ func initialize(ctx context.Context, db *sql.DB) error {
 	default:
 		return fmt.Errorf("unsupported monitor database schema (application %d, version %d)", appID, version)
 	}
+	if _, err := tx.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS recent_probe
+        ON tasks(finished_at DESC, id DESC) WHERE state='finished' AND reservations>0`); err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}

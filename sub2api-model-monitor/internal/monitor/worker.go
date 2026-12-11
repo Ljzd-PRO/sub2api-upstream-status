@@ -188,7 +188,12 @@ func (w *Worker) tick(ctx context.Context, targets []Target, now time.Time) erro
 			return err
 		}
 	}
-	task, err := w.Store.Due(ctx, now)
+	dispatch := w.Config.Dispatch
+	task, err := w.Store.Due(ctx, now, store.DispatchPolicy{
+		RandomizeAccounts: dispatch.RandomizeAccounts,
+		AccountGapMin:     dispatch.AccountGapMin,
+		AccountGapMax:     dispatch.AccountGapMax,
+	})
 	if err != nil || task == nil {
 		return err
 	}
