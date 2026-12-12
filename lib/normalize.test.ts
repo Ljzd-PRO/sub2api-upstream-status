@@ -167,6 +167,20 @@ describe("normalizeAccount", () => {
 
     expect(status.health).toBe("exhausted");
     expect(status.healthReason).toBe("rate limited");
+    expect(status.rateLimitResetAt).toBe("2026-03-16T13:00:00Z");
+  });
+
+  it.each([
+    ["OpenAI expired", "openai", "2026-03-16T10:00:00Z"],
+    ["Kimi expired", "kimi", "2026-03-16T18:59:59+08:00"],
+    ["at the reset time", "openai", now.toISOString()],
+    ["invalid", "openai", "invalid"]
+  ])("hides %s rate-limit timestamps", (_label, platform, rate_limit_reset_at) => {
+    const account = baseAccount({ platform, rate_limit_reset_at });
+    const status = normalizeAccount(account, null, null, now);
+
+    expect(status.rateLimitResetAt).toBeNull();
+    expect(status.health).toBe("ok");
   });
 
   it("uses passive usage only for Anthropic OAuth and setup-token accounts", () => {

@@ -108,7 +108,13 @@ export function normalizeAccount(
   const fiveHour = normalizeWindow("5h", "5-hour window", usage?.five_hour ?? null, source, now);
   const sevenDay = normalizeWindow("7d", "7-day window", usage?.seven_day ?? null, source, now);
   const monthly = normalizeWindow("monthly", "Monthly window", usage?.monthly ?? null, source, now);
-  const { health, reason } = deriveHealth(account, fiveHour, sevenDay, monthly, usageError, now);
+  const resetAt = parseDateLike(account.rate_limit_reset_at);
+  const rateLimitResetAt = resetAt && resetAt.getTime() > now.getTime()
+    ? account.rate_limit_reset_at ?? null
+    : null;
+  const { health, reason } = deriveHealth(
+    account, fiveHour, sevenDay, monthly, usageError, rateLimitResetAt
+  );
 
   return {
     id: account.id,
@@ -123,7 +129,7 @@ export function normalizeAccount(
     errorMessage: account.error_message || null,
     lastUsedAt: account.last_used_at || null,
     updatedAt: usage?.updated_at || account.updated_at || null,
-    rateLimitResetAt: account.rate_limit_reset_at || null,
+    rateLimitResetAt,
     concurrency: normalizeConcurrency(account),
     resetCredits: normalizeResetCredits(account, openAIQuota, now),
     permanentCredits: normalizePermanentCredits(account, openAIQuota),
@@ -455,7 +461,7 @@ function deriveHealth(
   sevenDay: PanelUsageWindow,
   monthly: PanelUsageWindow,
   usageError: string | null,
-  now: Date
+  rateLimitResetAt: string | null
 ): { health: HealthStatus; reason: string } {
   if (account.status !== "active") {
     return { health: "unavailable", reason: `status: ${account.status}` };
@@ -465,8 +471,7 @@ function deriveHealth(
     return { health: "unavailable", reason: "not schedulable" };
   }
 
-  const resetAt = parseDateLike(account.rate_limit_reset_at);
-  if (resetAt && resetAt.getTime() > now.getTime()) {
+  if (rateLimitResetAt) {
     return { health: "exhausted", reason: "rate limited" };
   }
 
