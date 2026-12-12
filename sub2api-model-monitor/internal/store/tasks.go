@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strconv"
 	"time"
 
@@ -141,56 +140,23 @@ func (p DispatchPolicy) accountGap(runID string) time.Duration {
 	return p.AccountGapMin + time.Duration(binary.BigEndian.Uint64(digest[:8])%width)
 }
 
-// Reserve records one individual request before it can be sent. A zero limit
-// means unlimited, and requests still count toward the internal daily total.
-func (s *Store) Reserve(ctx context.Context, taskID, day string, limit int) (bool, error) {
-	return s.reserve(ctx, taskID, day, limit, 1, false)
-}
-
-// ReserveRound allocates all three requests before any is sent. Retrying a
-// reservation for the same running task will reuse its allocation.
-func (s *Store) ReserveRound(ctx context.Context, taskID, day string, limit int) (bool, error) {
-	return s.reserve(ctx, taskID, day, limit, 3, true)
-}
-
-func (s *Store) reserve(ctx context.Context, taskID, day string, limit, count int, fullRound bool) (bool, error) {
-	if day == "" || limit < 0 {
-		return false, errors.New("invalid daily budget")
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
+// MarkProbeStarted records that sampling is about to begin so the dispatcher
+// can enforce the gap between accounts after this round finishes. The legacy
+// reservations column also identifies rounds started by earlier releases.
+func (s *Store) MarkProbeStarted(ctx context.Context, taskID string) error {
+	updated, err := s.db.ExecContext(ctx, `UPDATE tasks SET reservations=max(reservations, 1)
+        WHERE id=? AND state='started'`, taskID)
 	if err != nil {
-		return false, err
+		return err
 	}
-	defer tx.Rollback()
-	var taskTotal int
-	if err := tx.QueryRowContext(ctx, `SELECT reservations FROM tasks WHERE id=? AND state='started'`, taskID).Scan(&taskTotal); err != nil {
-		return false, fmt.Errorf("reserve for running task: %w", err)
+	count, err := updated.RowsAffected()
+	if err != nil {
+		return err
 	}
-	if fullRound && taskTotal == count {
-		return true, nil
+	if count != 1 {
+		return errors.New("probe task is not running")
 	}
-	if fullRound && taskTotal != 0 || !fullRound && taskTotal >= 3 {
-		return false, errors.New("this task already has incompatible reservations")
-	}
-	var used int
-	err = tx.QueryRowContext(ctx, `SELECT reserved FROM daily_budget WHERE day=?`, day).Scan(&used)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return false, err
-	}
-	if limit > 0 && limit-used < count {
-		return false, nil
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO daily_budget(day,reserved) VALUES (?,?)
-        ON CONFLICT(day) DO UPDATE SET reserved=daily_budget.reserved+excluded.reserved`, day, count); err != nil {
-		return false, err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE tasks SET reservations=reservations+? WHERE id=?`, count, taskID); err != nil {
-		return false, err
-	}
-	if err := tx.Commit(); err != nil {
-		return false, err
-	}
-	return true, nil
+	return nil
 }
 
 // Finish writes the public result and private evidence together. If requested,

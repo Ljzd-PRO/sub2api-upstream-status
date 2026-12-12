@@ -65,7 +65,7 @@ func TestRestoreVersionOnePreservesTargetsAndEffortCanBeRefreshed(t *testing.T) 
 	}
 }
 
-func TestRestartPreservesEvidenceAndBudget(t *testing.T) {
+func TestRestartPreservesEvidenceWithLegacyBudget(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "monitor.sqlite")
 	repo, err := Open(path)
@@ -87,10 +87,12 @@ func TestRestartPreservesEvidenceAndBudget(t *testing.T) {
 		t.Fatalf("claim: %+v %v", first, err)
 	}
 	day := now.Format(time.DateOnly)
+	if _, err := repo.db.ExecContext(ctx, `INSERT INTO daily_budget(day, reserved) VALUES (?, 60)`, day); err != nil {
+		t.Fatal(err)
+	}
 	for range 2 {
-		ok, err := repo.ReserveRound(ctx, first.ID, day, 3)
-		if err != nil || !ok {
-			t.Fatalf("reserve round: %v %v", ok, err)
+		if err := repo.MarkProbeStarted(ctx, first.ID); err != nil {
+			t.Fatalf("mark probe started with an exhausted legacy budget: %v", err)
 		}
 	}
 	finished := now.Add(time.Second)
@@ -107,8 +109,8 @@ func TestRestartPreservesEvidenceAndBudget(t *testing.T) {
 	if err != nil || again == nil || again.RecheckOf != first.ID {
 		t.Fatalf("recheck: %+v %v", again, err)
 	}
-	if ok, err := repo.ReserveRound(ctx, again.ID, day, 3); err != nil || ok {
-		t.Fatalf("budget overrun: %v %v", ok, err)
+	if err := repo.MarkProbeStarted(ctx, again.ID); err != nil {
+		t.Fatalf("mark recheck started with an exhausted legacy budget: %v", err)
 	}
 	if err := repo.Save(ctx, sub2api.Operation{}); err != nil {
 		t.Fatal(err)
@@ -252,8 +254,8 @@ func TestAccountDispatchGapSurvivesReopen(t *testing.T) {
 	if err != nil || first == nil || first.TargetKey != "first" {
 		t.Fatalf("first pick with random order off: %+v, %v", first, err)
 	}
-	if ok, err := repo.ReserveRound(ctx, first.ID, "2026-12-12", 6); err != nil || !ok {
-		t.Fatalf("reserve: %t, %v", ok, err)
+	if err := repo.MarkProbeStarted(ctx, first.ID); err != nil {
+		t.Fatal(err)
 	}
 	if err := repo.Finish(ctx, first.ID, publicapi.Run{StatusCode: "consistent", FinishedAt: &start}, true, nil, nil); err != nil {
 		t.Fatal(err)

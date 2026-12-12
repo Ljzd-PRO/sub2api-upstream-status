@@ -177,7 +177,7 @@ func TestWorkerRoundTrip(t *testing.T) {
 			t.Cleanup(func() { _ = db.Close() })
 			job := Job{Name: "fixture", Schedule: Schedule{Interval: 25 * time.Millisecond}, Models: []Model{{RequestedModel: "configured-alias", ExpectedModels: []string{"claude-haiku-4.5"}, Protocol: "chat_completions", Stream: &stream, Timeout: 5 * time.Second}}}
 			job.Accounts.IDs = []int64{17}
-			cfg := Config{InstanceID: "fixture", location: time.UTC, Timezone: "UTC", DailyRequestLimit: 6, Jobs: []Job{job}}
+			cfg := Config{InstanceID: "fixture", Timezone: "UTC", Jobs: []Job{job}}
 			cfg.Sub2API.BaseURL, cfg.Sub2API.ProbeGroupID, cfg.Sub2API.ProbeAPIKeyID = server.URL, 87, 99
 			cfg.Public.AccountIDs = []int64{17}
 			cfg.Dispatch.SkipUnusedAccounts = true

@@ -161,7 +161,7 @@ func report(ctx context.Context, mode string, worker *monitor.Worker) error {
 	return encoder.Encode(map[string]any{
 		"command": mode, "instanceId": cfg.InstanceID, "referenceVersion": ref.Digest,
 		"referenceBuiltAt": ref.BuiltAt, "targets": results, "regularRequestsPerSweep": 3 * len(results),
-		"maxRequestsPerSweepWithRechecks": 6 * len(results), "dailyRequestLimit": cfg.DailyRequestLimit,
+		"maxRequestsPerSweepWithRechecks": 6 * len(results),
 	})
 }
 

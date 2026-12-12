@@ -49,17 +49,17 @@ type Config struct {
 		Aliases        map[int64]string `yaml:"aliases"`
 		HideModels     []string         `yaml:"hideModels"`
 	} `yaml:"public"`
-	DailyRequestLimit int           `yaml:"dailyRequestLimit"`
-	RecheckMin        time.Duration `yaml:"recheckMin"`
-	RecheckMax        time.Duration `yaml:"recheckMax"`
-	Dispatch          struct {
+	// Accept existing deployment files during upgrades. The daily quota was removed.
+	LegacyDailyRequestLimit *int          `yaml:"dailyRequestLimit"`
+	RecheckMin              time.Duration `yaml:"recheckMin"`
+	RecheckMax              time.Duration `yaml:"recheckMax"`
+	Dispatch                struct {
 		RandomizeAccounts  bool          `yaml:"randomizeAccounts"`
 		AccountGapMin      time.Duration `yaml:"accountGapMin"`
 		AccountGapMax      time.Duration `yaml:"accountGapMax"`
 		SkipUnusedAccounts bool          `yaml:"skipUnusedAccounts"`
 	} `yaml:"dispatch"`
-	Jobs     []Job `yaml:"jobs"`
-	location *time.Location
+	Jobs []Job `yaml:"jobs"`
 }
 
 type Job struct {
@@ -105,7 +105,7 @@ func LoadConfig(path string) (*Config, error) {
 		return nil, err
 	}
 	defer file.Close()
-	cfg := &Config{Timezone: "Asia/Shanghai", DailyRequestLimit: 60, RecheckMin: 5 * time.Minute, RecheckMax: 15 * time.Minute}
+	cfg := &Config{Timezone: "Asia/Shanghai", RecheckMin: 5 * time.Minute, RecheckMax: 15 * time.Minute}
 	cfg.Dispatch.RandomizeAccounts = true
 	cfg.Dispatch.AccountGapMin = 5 * time.Minute
 	cfg.Dispatch.AccountGapMax = 15 * time.Minute
@@ -130,8 +130,7 @@ func LoadConfig(path string) (*Config, error) {
 	if cfg.Reference.Cache == "" {
 		cfg.Reference.Cache = filepath.Join(filepath.Dir(cfg.Storage.Path), "reference")
 	}
-	cfg.location, err = time.LoadLocation(cfg.Timezone)
-	if err != nil {
+	if _, err := time.LoadLocation(cfg.Timezone); err != nil {
 		return nil, fmt.Errorf("invalid timezone: %w", err)
 	}
 	base, err := url.Parse(cfg.Sub2API.BaseURL)
@@ -149,10 +148,10 @@ func LoadConfig(path string) (*Config, error) {
 	if cfg.Dispatch.AccountGapMin < 0 || cfg.Dispatch.AccountGapMax < cfg.Dispatch.AccountGapMin {
 		return nil, errors.New("dispatch account gap requires 0 <= accountGapMin <= accountGapMax")
 	}
-	if cfg.DailyRequestLimit < 3 || cfg.RecheckMin < time.Second || cfg.RecheckMax < cfg.RecheckMin ||
+	if cfg.RecheckMin < time.Second || cfg.RecheckMax < cfg.RecheckMin ||
 		cfg.RecheckMax > 24*time.Hour || cfg.Storage.PrivateRetention < 0 ||
 		cfg.Reference.RefreshInterval < 0 {
-		return nil, errors.New("invalid request budget, recheck window, retention or reference refresh interval")
+		return nil, errors.New("invalid recheck window, retention or reference refresh interval")
 	}
 	names := map[string]bool{}
 	for index := range cfg.Jobs {

@@ -336,14 +336,9 @@ func (w *Worker) measure(ctx context.Context, task store.Task, target Target) (r
 	if err := w.Router.Verify(ctx, account.ID); err != nil {
 		return fail("routing_error")
 	}
-	day := time.Now().In(w.Config.location).Format(time.DateOnly)
-	reserved, err := w.Store.ReserveRound(ctx, task.ID, day, w.Config.DailyRequestLimit)
-	if err != nil {
-		slog.Warn("probe budget reservation failed", "task", task.ID, "error", err)
+	if err := w.Store.MarkProbeStarted(ctx, task.ID); err != nil {
+		slog.Warn("could not record probe start", "task", task.ID, "error", err)
 		return fail("storage_error")
-	}
-	if !reserved {
-		return fail("daily_budget")
 	}
 	proof = &evidence{}
 	probeCtx, cancel := context.WithTimeout(ctx, target.Model.Timeout+attributionWindow)

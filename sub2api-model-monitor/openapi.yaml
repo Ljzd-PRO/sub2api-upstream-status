@@ -191,7 +191,7 @@ components:
       description: |
         1001 configuration changed, 1002 account unavailable, 1003 not schedulable,
         1004 account changed, 1005 challenge generation failed, 1006 routing check
-        failed, 1007 interrupted, 1008 storage error, 1009 budget used,
+        failed, 1007 interrupted, 1008 storage error, 1009 daily quota exhausted (historical runs),
         1010 unverified account, 1011 scoring error, 1012 rate limited,
         1013 upstream unavailable, 1014 model or protocol unavailable, 1015 timeout,
         1016 incomplete response, 1017 no user usage since last completed detection.
