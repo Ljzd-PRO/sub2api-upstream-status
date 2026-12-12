@@ -33,8 +33,8 @@ func makeTaskID(key string, due int64, recheckOf string) string {
 	return hex.EncodeToString(digest[:16])
 }
 
-// Schedule queues a regular slot and advances its persisted next occurrence in
-// one transaction. Any older regular slot still waiting is counted as missed.
+// Schedule advances the next occurrence and queues at most one regular slot.
+// Preserve a waiting slot's original due time when a newer occurrence is missed.
 func (s *Store) Schedule(ctx context.Context, key string, due, nextAt, nextBase time.Time, missed int64) error {
 	if due.IsZero() || !nextAt.After(due) || nextBase.IsZero() || missed < 0 {
 		return errors.New("invalid schedule advancement")
@@ -54,24 +54,21 @@ func (s *Store) Schedule(ctx context.Context, key string, due, nextAt, nextBase 
 	if err != nil || count == 0 {
 		return err
 	}
-	old, err := tx.ExecContext(ctx, `DELETE FROM tasks
-        WHERE target_key=? AND state='queued' AND recheck_of IS NULL AND due_at < ?`, key, dueAt)
+	inserted, err := tx.ExecContext(ctx, `INSERT INTO tasks (id, target_key, due_at, state)
+        SELECT ?, ?, ?, 'queued'
+        WHERE NOT EXISTS (SELECT 1 FROM tasks WHERE target_key=? AND state='queued' AND recheck_of IS NULL)
+        ON CONFLICT DO NOTHING`, makeTaskID(key, dueAt, ""), key, dueAt, key)
 	if err != nil {
 		return err
 	}
-	oldCount, err := old.RowsAffected()
+	insertCount, err := inserted.RowsAffected()
 	if err != nil {
 		return err
 	}
-	if oldCount != 0 {
-		if _, err := tx.ExecContext(ctx, `UPDATE targets SET missed=missed+? WHERE key=?`, oldCount, key); err != nil {
+	if insertCount == 0 {
+		if _, err := tx.ExecContext(ctx, `UPDATE targets SET missed=missed+1 WHERE key=?`, key); err != nil {
 			return err
 		}
-	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO tasks (id, target_key, due_at, state)
-        VALUES (?, ?, ?, 'queued') ON CONFLICT DO NOTHING`, makeTaskID(key, dueAt, ""), key, dueAt)
-	if err != nil {
-		return err
 	}
 	return tx.Commit()
 }
@@ -101,6 +98,9 @@ func (s *Store) Due(ctx context.Context, now time.Time, policy DispatchPolicy) (
 		}
 	}
 	startedAt := encodeTime(now)
+	// Freshly due accounts can run in random order. Once an account has waited
+	// through a normal switching gap, serve overdue slots in original due order.
+	overdueBefore := encodeTime(now.Add(-max(15*time.Minute, policy.AccountGapMax)))
 	row := tx.QueryRowContext(ctx, `WITH ready AS MATERIALIZED (
         SELECT q.id, q.due_at, t.account_id FROM tasks q JOIN targets t ON t.key=q.target_key AND t.active=1
         WHERE q.state='queued' AND q.due_at <= ?
@@ -115,9 +115,10 @@ func (s *Store) Due(ctx context.Context, now time.Time, policy DispatchPolicy) (
     )
     UPDATE tasks SET state='started', started_at=? WHERE id=(
         SELECT id FROM eligible WHERE rank=1
-        ORDER BY CASE WHEN ? THEN random() END, due_at, id LIMIT 1
+        ORDER BY CASE WHEN due_at <= ? THEN due_at END NULLS LAST,
+            CASE WHEN ? THEN random() END, due_at, id LIMIT 1
     ) RETURNING id, target_key, COALESCE(recheck_of,''), due_at`,
-		startedAt, coolingAccount, coolingAccount, lastStarted, coolingAccount, startedAt, policy.RandomizeAccounts)
+		startedAt, coolingAccount, coolingAccount, lastStarted, coolingAccount, startedAt, overdueBefore, policy.RandomizeAccounts)
 	var task Task
 	var due int64
 	if err := row.Scan(&task.ID, &task.TargetKey, &task.RecheckOf, &due); err != nil {

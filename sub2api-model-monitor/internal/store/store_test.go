@@ -221,8 +221,40 @@ func TestSchedulesCoalesceAndBackupRestoresPaused(t *testing.T) {
 	if err := copyRepo.SetPaused(ctx, false); err != nil {
 		t.Fatal(err)
 	}
-	if task, err := copyRepo.Due(ctx, next, DispatchPolicy{}); err != nil || task == nil || !task.DueAt.Equal(next) {
-		t.Fatalf("latest queued occurrence was not recovered: %+v %v", task, err)
+	if task, err := copyRepo.Due(ctx, next, DispatchPolicy{}); err != nil || task == nil || !task.DueAt.Equal(now) {
+		t.Fatalf("original queued occurrence was not recovered: %+v %v", task, err)
+	}
+}
+
+func TestOverdueAccountTakesPriorityWithRandomDispatch(t *testing.T) {
+	ctx := t.Context()
+	repo, err := Open(filepath.Join(t.TempDir(), "monitor.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+	now := time.Date(2026, 12, 12, 18, 0, 0, 0, time.UTC)
+	old := now.Add(-time.Hour)
+	targets := []Target{
+		{Key: "waiting", AccountID: 5, RequestedModel: "astra", NextAt: old, NextBase: old},
+		{Key: "fresh", AccountID: 1, RequestedModel: "astra", NextAt: now, NextBase: now},
+	}
+	if err := repo.SyncTargets(ctx, targets); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Schedule(ctx, "waiting", old, now, now, 0); err != nil {
+		t.Fatal(err)
+	}
+	next := now.Add(time.Hour)
+	for _, target := range targets {
+		if err := repo.Schedule(ctx, target.Key, now, next, next, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	policy := DispatchPolicy{RandomizeAccounts: true, AccountGapMax: 15 * time.Minute}
+	first, err := repo.Due(ctx, now, policy)
+	if err != nil || first == nil || first.TargetKey != "waiting" || !first.DueAt.Equal(old) {
+		t.Fatalf("overdue account lost priority: %+v %v", first, err)
 	}
 }
 
