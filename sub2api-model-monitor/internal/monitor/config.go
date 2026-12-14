@@ -83,6 +83,9 @@ type Model struct {
 	ServiceTier    string        `yaml:"serviceTier" json:"serviceTier"`
 	Stream         *bool         `yaml:"stream" json:"-"`
 	Timeout        time.Duration `yaml:"timeout" json:"timeout"`
+	// The job schedule defines the persisted target identity. An interval
+	// override only changes how the scheduler advances the existing target.
+	Interval *time.Duration `yaml:"interval" json:"-"`
 }
 
 type Schedule struct {
@@ -168,6 +171,12 @@ func LoadConfig(path string) (*Config, error) {
 			if err := model.normalize(); err != nil {
 				return nil, fmt.Errorf("job %s model %d: %w", job.Name, i+1, err)
 			}
+			if model.Interval != nil {
+				schedule := model.schedule(job.Schedule)
+				if err := schedule.parse(cfg.Timezone); err != nil {
+					return nil, fmt.Errorf("job %s model %s interval: %w", job.Name, model.RequestedModel, err)
+				}
+			}
 		}
 	}
 	return cfg, nil
@@ -202,6 +211,13 @@ func (m *Model) normalize() error {
 		return errors.New("timeout must be between 1s and 10m")
 	}
 	return nil
+}
+
+func (m Model) schedule(defaultSchedule Schedule) Schedule {
+	if m.Interval == nil {
+		return defaultSchedule
+	}
+	return Schedule{Interval: *m.Interval, Jitter: defaultSchedule.Jitter}
 }
 
 func (s *Schedule) parse(zone string) error {
@@ -269,9 +285,10 @@ func (c *Config) Resolve(accounts []sub2api.Account, now time.Time) ([]Target, e
 				if model.Protocol == "" {
 					model.Protocol = platformProtocol(account.Platform)
 				}
+				schedule := model.schedule(job.Schedule)
 				base := now
-				if job.Schedule.parsed != nil {
-					base = job.Schedule.next(now)
+				if schedule.parsed != nil {
+					base = schedule.next(now)
 				}
 				fingerprint, err := json.Marshal([]any{c.InstanceID, account.ID, account.Platform, account.Type, model, *model.Stream, job.Schedule, c.Timezone})
 				if err != nil {
@@ -282,9 +299,9 @@ func (c *Config) Resolve(accounts []sub2api.Account, now time.Time) ([]Target, e
 						Key: fmt.Sprintf("%x", sha256.Sum256(fingerprint)), AccountID: account.ID,
 						RequestedModel: model.RequestedModel, RequestedEffort: model.Effort, ExpectedModels: model.ExpectedModels,
 						Published:   slices.Contains(c.Public.AccountIDs, account.ID) && !slices.Contains(c.Public.HideModels, model.RequestedModel),
-						PublicAlias: c.Public.Aliases[account.ID], NextBase: base, NextAt: job.Schedule.jitter(base),
+						PublicAlias: c.Public.Aliases[account.ID], NextBase: base, NextAt: schedule.jitter(base),
 					},
-					Account: account, Model: model, Schedule: job.Schedule,
+					Account: account, Model: model, Schedule: schedule,
 				})
 			}
 		}

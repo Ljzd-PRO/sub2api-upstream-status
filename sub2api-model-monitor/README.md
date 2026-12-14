@@ -62,6 +62,7 @@ handle /public/v1/* {
 - `accounts.ids` 适合固定账号。动态选择可以按 `platforms`、`types`、`groupIds` 配置，再用 `excludeIds` 排除账号。先运行 `plan` 检查实际会匹配的实例 ID、账号 ID、模型及计划时间。
 - `requestedModel` 是发给网关的模型名。`expectedModels` 是允许匹配的 Dubias 参考模型 ID。请求名有意转发到其他模型时，把被认可的目标写入该集合。模型协议可配置为 `responses`、`chat_completions`、`messages` 或 `gemini`。
 - 每个任务在 `schedule.interval` 和五字段 `schedule.cron` 中选一个。`jitter` 将执行时间在计划时刻后随机推迟。配置以 `timezone` 为准。例如 `"0 3 * * *"` 配 `20m` 时，任务在每天 03:00 至 03:20 之间到期。
+- 在 `jobs[].models[]` 中设置 `interval: 2h` 可让该模型按固定间隔调度，并沿用任务的 `jitter`。模型间隔至少为 1 分钟，且须大于继承的 `jitter`。已保存的下一轮按原到期时间进入调度，从该轮推进起采用新间隔。
 - `dispatch.randomizeAccounts` 默认开启，从已到期且可派发的账号中随机选择，再执行该账号最早到期的任务。等待达到 15 分钟或配置的最大跨账号间隔（取较大值）时，按最早到期时间优先派发。每个检测目标保留最早的待执行常规任务，重叠的周期合并处理。设为 `false` 后按到期时间排序。检测完成后，切换到另一个账号须等待随机间隔，默认 `accountGapMin: 5m`、`accountGapMax: 15m`。调度器用已完成轮次计算间隔，重启后沿用同一个等待终点。两个间隔均设为 `0s` 可取消跨账号等待。
 - `dispatch.skipUnusedAccounts` 默认开启。首次检测完成后，每次定期检测先按账号查看 Sub2API 用量记录。自该账号和模型上次完整采样结束以来，若没有用户用量，记录一次跳过并继续按原计划检查。检测专组或专用 Key 产生的用量不计入。任意模型的用户用量均可触发该账号的常规检测。自动复测照常运行，用量接口不可用时照常采样。
 - 每轮最多发出三次生成请求。疑似偏移时，系统会安排独立复测，再发三次。每日请求上限已移除，旧配置中的 `dailyRequestLimit` 会被忽略。

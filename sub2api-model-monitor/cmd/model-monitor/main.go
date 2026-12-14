@@ -136,6 +136,7 @@ func report(ctx context.Context, mode string, worker *monitor.Worker) error {
 		Expected    []string  `json:"expectedModels"`
 		Uncovered   []string  `json:"uncoveredExpectedModels,omitempty"`
 		Protocol    string    `json:"protocol"`
+		Interval    string    `json:"interval,omitempty"`
 		Schedulable bool      `json:"schedulable"`
 		Publish     bool      `json:"publish"`
 		Earliest    time.Time `json:"earliestFirstRun"`
@@ -149,10 +150,14 @@ func report(ctx context.Context, mode string, worker *monitor.Worker) error {
 				uncovered = append(uncovered, model)
 			}
 		}
+		var interval string
+		if target.Schedule.Interval > 0 {
+			interval = target.Schedule.Interval.String()
+		}
 		results = append(results, result{
 			AccountID: target.AccountID, Platform: target.Account.Platform, AccountType: target.Account.Type,
 			Requested: target.RequestedModel, Expected: target.ExpectedModels, Uncovered: uncovered,
-			Protocol: target.Model.Protocol, Schedulable: target.Account.Schedulable && target.Account.Status == "active",
+			Protocol: target.Model.Protocol, Interval: interval, Schedulable: target.Account.Schedulable && target.Account.Status == "active",
 			Publish: target.Published, Earliest: target.NextBase, Latest: target.Schedule.WindowEnd(target.NextBase),
 		})
 	}

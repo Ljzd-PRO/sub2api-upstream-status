@@ -43,6 +43,7 @@ jobs:
     models:
       - requestedModel: gpt-6.2-astra
         expectedModels: [gpt-6.2-astra]
+        interval: 2h
         protocol: responses
         stream: true
         timeout: 120s
