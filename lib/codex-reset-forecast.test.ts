@@ -48,6 +48,29 @@ describe("Codex Reset forecast normalization", () => {
     expect(result.probability48h).toBe(0.8);
   });
 
+  it("publishes the dated commitment separately from the rolling probabilities", () => {
+    const source = normalizeForecastSource(announcedForecast(), now, 1800);
+    expect(aggregateForecastSource(source, now, config(fetch))).toMatchObject({
+      state: "likely",
+      probability24h: 0.12,
+      probability48h: 0.23,
+      expectedWindow: null,
+      commitment: {
+        probability: 0.93,
+        deadlineAt: "2026-09-28T08:01:00.000Z",
+        evidenceUrl: "https://x.com/thsottiaux/status/2103911959544610829"
+      }
+    });
+    expect(aggregateForecastSource(
+      normalizeForecastSource(announcedForecast(50, 75), now, 1800), now, config(fetch)
+    )).toMatchObject({ state: "possible", probability48h: 0.75 });
+    expect(aggregateForecastSource(
+      normalizeForecastSource(announcedForecast(), now + 60_000, 1800),
+      now + 60_000,
+      config(fetch)
+    )).toMatchObject({ state: "baseline", commitment: null });
+  });
+
   it("rejects stale, future-dated, and incomplete forecasts", () => {
     expect(normalizeForecastSource(forecastPayload({
       updated_at: "2026-09-28T07:00:00Z"
@@ -132,6 +155,26 @@ describe("Codex Reset forecast service", () => {
     expect(stale.probability48h).toBe(first.probability48h);
   });
 
+  it("expires a commitment during the cache interval and on stale fallback", async () => {
+    let clock = now;
+    const fetchImpl = vi.fn(async () => jsonResponse(announcedForecast()));
+    const service = createCodexResetForecastService(config(fetchImpl as typeof fetch, () => clock));
+
+    await expect(service.getForecast()).resolves.toMatchObject({ state: "likely" });
+    clock += 60_000;
+    await expect(service.getForecast()).resolves.toMatchObject({ state: "baseline", commitment: null });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+    clock += 60_001;
+    fetchImpl.mockRejectedValueOnce(new Error("network error"));
+    await expect(service.getForecast()).resolves.toMatchObject({
+      stale: true,
+      state: "baseline",
+      commitment: null,
+      probability48h: 0.23
+    });
+  });
+
   it("returns unavailable on the first failure, bad data, or timeout", async () => {
     for (const fetchImpl of [
       vi.fn(async () => { throw new Error("network error"); }) as typeof fetch,
@@ -207,6 +250,20 @@ function forecastPayload(overrides: Record<string, unknown> = {}) {
     }],
     ...overrides
   };
+}
+
+function announcedForecast(score = 93, rounded48h = 23) {
+  return forecastPayload({
+    mode: "announced",
+    probabilities: { rounded_24h: 12, rounded_48h: rounded48h, commitment_floor_percent: score },
+    official_signal: {
+      signal_type: "dated_commitment",
+      score: { value: score },
+      url: "https://x.com/thsottiaux/status/2103911959544610829",
+      window: { end_at: "2026-09-28T08:01:00Z" }
+    },
+    reset_outlook: { probabilities: { rounded_24h: 14, rounded_48h: 25 } }
+  });
 }
 
 function jsonResponse(payload: unknown): Response {

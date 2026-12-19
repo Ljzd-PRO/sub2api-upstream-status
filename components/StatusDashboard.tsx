@@ -4,13 +4,14 @@ import {
   Activity,
   AlertTriangle,
   CalendarDays,
-  ChevronDown,
   Clock3,
   Eye,
   Megaphone,
   RefreshCw,
   Search,
-  SlidersHorizontal
+  ShieldCheck,
+  SlidersHorizontal,
+  X
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -59,7 +60,7 @@ export function StatusDashboard() {
   const [search, setSearch] = useState("");
   const [platform, setPlatform] = useState("all");
   const [health, setHealth] = useState<HealthFilter>("all");
-  const [filtersExpanded, setFiltersExpanded] = useState(false);
+  const filtersDialogRef = useRef<HTMLDialogElement>(null);
   const [autoRefreshEnabled, setAutoRefreshEnabledState] = useState(true);
   const [nextRefreshAt, setNextRefreshAt] = useState<number | null>(null);
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
@@ -513,6 +514,9 @@ export function StatusDashboard() {
     ]);
   }, [load, loadAnnouncement, loadOpenAIStatus, loadResetForecast, loadRouteStatus]);
 
+  const activeFilterCount = Number(platform !== "all") + Number(health !== "all");
+  const healthyAccountCount = data?.accounts.filter((account) => account.health === "ok").length ?? 0;
+
   return (
     <main className="dashboard-shell">
       <header className="dashboard-header">
@@ -523,36 +527,66 @@ export function StatusDashboard() {
           </div>
           <h1>{title}</h1>
         </div>
-        <div className="dashboard-actions">
-          <ThemeMenu t={t} />
-          {announcementStatus?.enabled === true ? (
+        <div className="dashboard-tools">
+          <div className="dashboard-actions">
+            <label className="search-box">
+              <Search size={17} aria-hidden />
+              <input
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder={t("filters.searchPlaceholder")}
+                aria-label={t("filters.search")}
+              />
+            </label>
             <button
-              className="icon-button announcement-button"
+              className="icon-button toolbar__filter-button"
               type="button"
-              onClick={() => setAnnouncementOpen(true)}
-              disabled={!announcementStatus?.announcement}
-              aria-label={t("action.announcement")}
+              aria-label={t("filters.show")}
+              aria-controls="dashboard-filters"
               aria-haspopup="dialog"
-              title={announcementStatus.announcement
-                ? t("action.announcement")
-                : t("announcement.empty")}
+              title={t("filters.show")}
+              onClick={() => filtersDialogRef.current?.showModal()}
             >
-              <Megaphone size={18} aria-hidden />
-              <span>{t("action.announcement")}</span>
-              {announcementUnread ? <i className="announcement-button__dot" aria-hidden /> : null}
+              <SlidersHorizontal size={17} aria-hidden />
+              {activeFilterCount > 0 ? <span className="toolbar__filter-count">{activeFilterCount}</span> : null}
             </button>
-          ) : null}
-          <button
-            className="icon-button"
-            type="button"
-            onClick={refreshAll}
-            disabled={refreshing}
-            aria-label={t("action.refresh")}
-            title={t("action.refresh")}
-          >
-            <RefreshCw size={18} aria-hidden className={refreshing ? "spin" : undefined} />
-            <span>{t("action.refresh")}</span>
-          </button>
+            <ThemeMenu t={t} />
+            {announcementStatus?.enabled === true ? (
+              <button
+                className="icon-button announcement-button"
+                type="button"
+                onClick={() => setAnnouncementOpen(true)}
+                disabled={!announcementStatus?.announcement}
+                aria-label={t("action.announcement")}
+                aria-haspopup="dialog"
+                title={announcementStatus.announcement
+                  ? t("action.announcement")
+                  : t("announcement.empty")}
+              >
+                <Megaphone size={18} aria-hidden />
+                {announcementUnread ? <i className="announcement-button__dot" aria-hidden /> : null}
+              </button>
+            ) : null}
+            <button
+              className="icon-button"
+              type="button"
+              onClick={refreshAll}
+              disabled={refreshing}
+              aria-label={t("action.refresh")}
+              title={t("action.refresh")}
+            >
+              <RefreshCw size={18} aria-hidden className={refreshing ? "spin" : undefined} />
+            </button>
+          </div>
+          <div className="toolbar__status">
+            <span>
+              {autoRefreshEnabled
+                ? `${t("refresh.nextIn")} ${formatRefreshCountdown(remainingSeconds, t)}`
+                : `${t("refresh.auto")} · ${t("refresh.paused")}`}
+            </span>
+            <span>{t("common.updated")} {formatDateTime(data?.generatedAt ?? null, locale, t("common.unknown"), timeZone)}</span>
+          </div>
         </div>
       </header>
 
@@ -596,122 +630,98 @@ export function StatusDashboard() {
         ) : null}
         <SummaryTile
           label={t("summary.health")}
-          value={data?.summary.warning ?? 0}
-          detail={`${t("summary.unavailable")} ${data?.summary.unavailable ?? 0}`}
-          icon={<AlertTriangle size={18} />}
+          value={data ? healthyAccountCount : "—"}
+          detail={data ? `${t("summary.attention")} ${data.accounts.length - healthyAccountCount}` : undefined}
+          icon={<ShieldCheck size={18} aria-hidden />}
         />
       </section>
 
-      <section className="toolbar" aria-label={t("filters.label")}>
-        <button
-          className="mobile-filter-toggle"
-          type="button"
-          aria-controls="dashboard-filters"
-          aria-expanded={filtersExpanded}
-          aria-label={t(filtersExpanded ? "filters.hide" : "filters.show")}
-          title={t(filtersExpanded ? "filters.hide" : "filters.show")}
-          onClick={() => setFiltersExpanded((expanded) => !expanded)}
-        >
-          <SlidersHorizontal size={17} aria-hidden />
-          <span>{t("filters.label")}</span>
-          <ChevronDown size={18} aria-hidden />
-        </button>
-
-        <div
-          className={`toolbar__filters${filtersExpanded ? "" : " toolbar__filters--collapsed"}`}
-          id="dashboard-filters"
-        >
-          <label className="search-box">
-            <Search size={17} aria-hidden />
-            <input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder={t("filters.search")}
-            />
+      <dialog
+        className="filters-dialog"
+        ref={filtersDialogRef}
+        id="dashboard-filters"
+        aria-labelledby="dashboard-filters-title"
+        onClick={(event) => {
+          if (event.target !== event.currentTarget) return;
+          const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
+          if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) {
+            event.currentTarget.close();
+          }
+        }}
+      >
+        <header className="filters-dialog__header">
+          <h2 id="dashboard-filters-title">{t("filters.label")}</h2>
+          <form method="dialog">
+            <button className="icon-button" type="submit" aria-label={t("filters.hide")}>
+              <X size={18} aria-hidden />
+            </button>
+          </form>
+        </header>
+        <div className="filters-dialog__fields">
+          <label className="filter-field">
+            <span>{t("filters.platform")}</span>
+            <select value={platform} onChange={(event) => setPlatform(event.target.value)}>
+              <option value="all">{t("filters.allPlatforms")}</option>
+              {platforms.map((item) => (
+                <option key={item} value={item}>{platformLabel(item)}</option>
+              ))}
+            </select>
           </label>
-
-          <select value={platform} onChange={(event) => setPlatform(event.target.value)} aria-label={t("filters.platform")}>
-            <option value="all">{t("filters.allPlatforms")}</option>
-            {platforms.map((item) => (
-              <option key={item} value={item}>
-                {platformLabel(item)}
-              </option>
-            ))}
-          </select>
-
-          <select value={health} onChange={(event) => setHealth(event.target.value as HealthFilter)} aria-label={t("filters.health")}>
-            <option value="all">{t("filters.allHealth")}</option>
-            <option value="ok">{t("health.ok")}</option>
-            <option value="warning">{t("health.warning")}</option>
-            <option value="exhausted">{t("health.exhausted")}</option>
-            <option value="unavailable">{t("health.unavailable")}</option>
-          </select>
-
-          <select
-            value={localeChoice}
-            onChange={(event) => setLocaleChoice(event.target.value as LocaleChoice)}
-            aria-label={t("filters.language")}
-          >
-            <option value="auto">{t("language.auto")}</option>
-            {appLocales.map((item) => (
-              <option key={item} value={item}>
-                {languageLabel(item)}
-              </option>
-            ))}
-          </select>
-
-          <select
-            className="time-zone-select"
-            value={timeZoneChoice}
-            onChange={(event) => setTimeZoneChoice(event.target.value as TimeZoneChoice)}
-            aria-label={t("filters.timeZone")}
-          >
-            <option value="auto">{t("timezone.auto")} ({detectedTimeZone})</option>
-            {timeZoneOptions.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-
-          <div className="toolbar__settings">
-            <label className="auto-refresh-control">
-              <input
-                type="checkbox"
-                checked={autoRefreshEnabled}
-                onChange={(event) => setAutoRefreshEnabled(event.target.checked)}
-                aria-label={t("refresh.auto")}
-              />
-              <span>{t("refresh.auto")}</span>
-              <strong>
-                {autoRefreshEnabled
-                  ? `${t("refresh.nextIn")} ${formatRefreshCountdown(remainingSeconds, t)}`
-                  : t("refresh.paused")}
-              </strong>
-            </label>
-
-            <div className="toolbar__timestamp">
-              {t("common.updated")} {formatDateTime(data?.generatedAt ?? null, locale, t("common.unknown"), timeZone)}
-            </div>
-          </div>
+          <label className="filter-field">
+            <span>{t("filters.health")}</span>
+            <select value={health} onChange={(event) => setHealth(event.target.value as HealthFilter)}>
+              <option value="all">{t("filters.allHealth")}</option>
+              <option value="ok">{t("health.ok")}</option>
+              <option value="warning">{t("health.warning")}</option>
+              <option value="exhausted">{t("health.exhausted")}</option>
+              <option value="unavailable">{t("health.unavailable")}</option>
+            </select>
+          </label>
+          <label className="filter-field">
+            <span>{t("filters.language")}</span>
+            <select value={localeChoice} onChange={(event) => setLocaleChoice(event.target.value as LocaleChoice)}>
+              <option value="auto">{t("language.auto")}</option>
+              {appLocales.map((item) => (
+                <option key={item} value={item}>{languageLabel(item)}</option>
+              ))}
+            </select>
+          </label>
+          <label className="filter-field">
+            <span>{t("filters.timeZone")}</span>
+            <select value={timeZoneChoice} onChange={(event) => setTimeZoneChoice(event.target.value as TimeZoneChoice)}>
+              <option value="auto">{t("timezone.auto")} ({detectedTimeZone})</option>
+              {timeZoneOptions.map((item) => (
+                <option key={item} value={item}>{item}</option>
+              ))}
+            </select>
+          </label>
         </div>
-      </section>
+        <label className="auto-refresh-control">
+          <input
+            type="checkbox"
+            checked={autoRefreshEnabled}
+            onChange={(event) => setAutoRefreshEnabled(event.target.checked)}
+          />
+          <span>{t("refresh.auto")}</span>
+        </label>
+      </dialog>
 
-      <OpenAIStatusBanner
-        data={openAIStatus}
-        loading={openAIStatusLoading}
-        locale={locale}
-        timeZone={timeZone}
-        t={t}
-      />
-
-      <CodexResetForecastBanner
-        data={resetForecast}
-        loading={resetForecastLoading}
-        locale={locale}
-        timeZone={timeZone}
-        t={t}
-      />
+      <div className="service-status-pair">
+        <OpenAIStatusBanner
+          data={openAIStatus}
+          loading={openAIStatusLoading}
+          locale={locale}
+          timeZone={timeZone}
+          t={t}
+        />
+        <CodexResetForecastBanner
+          data={resetForecast}
+          loading={resetForecastLoading}
+          locale={locale}
+          timeZone={timeZone}
+          t={t}
+        />
+      </div>
 
       <RouteStatusBanner data={routeStatus} locale={locale} timeZone={timeZone} t={t} />
 

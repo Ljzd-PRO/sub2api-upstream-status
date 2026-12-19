@@ -88,7 +88,6 @@ export function ThemeMenu({ t }: ThemeMenuProps) {
         title={accessibleLabel}
       >
         <SelectedIcon size={18} aria-hidden />
-        <span>{t(selected.label)}</span>
       </button>
       {open ? (
         <div className="theme-menu__popover" role="menu" aria-label={t("theme.label")}>

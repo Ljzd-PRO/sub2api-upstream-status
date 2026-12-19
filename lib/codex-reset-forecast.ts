@@ -1,5 +1,6 @@
 import type { CodexResetForecastConfig } from "@/lib/env";
 import type {
+  CodexResetForecastCommitment,
   CodexResetForecastConfidence,
   CodexResetForecastExpectedWindow,
   CodexResetForecastPayload,
@@ -17,6 +18,7 @@ interface ForecastServiceOptions extends CodexResetForecastConfig {
 interface NormalizedForecastSource extends CodexResetForecastSource {
   updatedAtMs: number | null;
   lastResetAt: string | null;
+  commitment: CodexResetForecastCommitment | null;
 }
 
 interface CacheEntry {
@@ -56,7 +58,7 @@ export function createCodexResetForecastService(
   const getForecast = async (): Promise<CodexResetForecastPayload> => {
     if (!options.enabled) return unavailablePayload(options, now(), [], false);
 
-    if (cache && now() < cache.expiresAt) return cache.payload;
+    if (cache && now() < cache.expiresAt) return withoutExpiredCommitment(cache.payload, now());
     if (inFlight) return inFlight;
 
     inFlight = fetchForecast(fetchImpl, options, now)
@@ -71,7 +73,7 @@ export function createCodexResetForecastService(
           ? error.payload
           : unavailablePayload(options, now(), [failedSource()], true);
         const payload = lastSuccessfulPayload
-          ? { ...lastSuccessfulPayload, stale: true }
+          ? withoutExpiredCommitment({ ...lastSuccessfulPayload, stale: true }, now())
           : { ...failedPayload, stale: true };
         cache = { expiresAt: now() + refreshIntervalMs, payload };
         return payload;
@@ -121,7 +123,7 @@ export function normalizeForecastSource(
   const lastResetAt = rawLastResetAt != null && rawLastResetAt <= now + FUTURE_CLOCK_SKEW_MS
     ? new Date(rawLastResetAt).toISOString()
     : null;
-  // The site's rounded values include its published signal floor; raw values do not.
+  // The rolling global-reset probabilities and the dated commitment are separate.
   const probability24h = percentProbability(probabilities?.rounded_24h)
     ?? probabilityValue(probabilities?.raw_24h);
   const probability48h = percentProbability(probabilities?.rounded_48h)
@@ -147,6 +149,7 @@ export function normalizeForecastSource(
     updatedAt: isoDate(updatedAtMs),
     updatedAtMs,
     lastResetAt,
+    commitment: normalizeCommitment(record, probabilities, now),
     probability24h,
     probability48h,
     eventAt: null,
@@ -167,18 +170,20 @@ export function aggregateForecastSource(
     ? Math.max(probability24h ?? 0, source.probability48h ?? probability24h ?? 0)
     : null;
   const probability = probability48h ?? probability24h;
+  const commitment = healthy ? source.commitment : null;
 
   return {
     enabled: config.enabled,
     fetchedAt: new Date(now).toISOString(),
     refreshIntervalSeconds: config.refreshIntervalSeconds,
     stale: false,
-    state: healthy ? forecastState(probability) : "unavailable",
+    state: healthy ? forecastState(commitment?.probability ?? probability) : "unavailable",
     probability24h: probability24h == null ? null : roundFour(probability24h),
     probability48h: probability48h == null ? null : roundFour(probability48h),
     lastResetAt: healthy ? source.lastResetAt : null,
     confidence: healthy ? source.confidence : "low",
     expectedWindow: healthy ? expectedHorizon(now, probability24h, probability48h) : null,
+    commitment,
     scope: { plans: ["all"], windows: ["7d"], uncertain: true },
     agreement: {
       healthySources: healthy ? 1 : 0,
@@ -187,6 +192,41 @@ export function aggregateForecastSource(
       independentEvidence: healthy && source.evidenceUrl ? 1 : 0
     },
     sources: [toPublicSource(source)]
+  };
+}
+
+function normalizeCommitment(
+  record: RecordValue | null,
+  probabilities: RecordValue | null,
+  now: number
+): CodexResetForecastCommitment | null {
+  const signal = asRecord(record?.official_signal);
+  if (record?.mode !== "announced" || signal?.signal_type !== "dated_commitment") return null;
+
+  const deadline = dateValue(asRecord(signal.window)?.end_at);
+  if (deadline == null || deadline <= now) return null;
+
+  const percent = numberValue(asRecord(signal.score)?.value)
+    ?? numberValue(probabilities?.commitment_floor_percent);
+  const probability = percent == null ? numberValue(probabilities?.commitment) : percent / 100;
+  if (probability == null || probability <= 0 || probability > 1) return null;
+
+  return {
+    probability,
+    deadlineAt: new Date(deadline).toISOString(),
+    evidenceUrl: safeEvidenceUrl(signal.url)
+  };
+}
+
+function withoutExpiredCommitment(
+  payload: CodexResetForecastPayload,
+  now: number
+): CodexResetForecastPayload {
+  if (!payload.commitment || Date.parse(payload.commitment.deadlineAt) > now) return payload;
+  return {
+    ...payload,
+    commitment: null,
+    state: forecastState(payload.probability48h ?? payload.probability24h)
   };
 }
 
@@ -273,6 +313,7 @@ function failedSource(): NormalizedForecastSource {
     updatedAt: null,
     updatedAtMs: null,
     lastResetAt: null,
+    commitment: null,
     probability24h: null,
     probability48h: null,
     eventAt: null,
@@ -314,6 +355,7 @@ function unavailablePayload(
     lastResetAt: null,
     confidence: "low",
     expectedWindow: null,
+    commitment: null,
     scope: { plans: ["all"], windows: ["7d"], uncertain: true },
     agreement: {
       healthySources: 0,
