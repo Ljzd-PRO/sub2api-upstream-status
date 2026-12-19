@@ -11,6 +11,8 @@ artifacts/
 .env.local
 .env.*.local
 .ssh/
+.private-backups/
+/SMTP_SERVICE_INFO.md
 *.tsbuildinfo
 npm-debug.log*
 pnpm-debug.log*
@@ -18,3 +20,4 @@ yarn-debug.log*
 yarn-error.log*
 .DS_Store
 .gstack/
+/agents-anywhere-account-sync-service/
